@@ -37,3 +37,35 @@ def test_run_writes_every_id_and_survives_errors(tmp_path):
     assert rows["q2"]["type"] == "abstain"
     log = json.loads((out / "logs" / "q1.json").read_text(encoding="utf-8"))
     assert log["id"] == "q1" and log["final"]["answer"] == 3500 and "seconds" in log and len(log["candidates"]) == 2
+
+
+class FakeClock:
+    def __init__(self):
+        self.t = 0.0
+
+    def __call__(self):
+        return self.t
+
+
+def test_budget_shrinks_n_then_abstains():
+    from datamate.run import Budget
+    clock = FakeClock()
+    b = Budget(total_s=100, n_questions=10, n_max=8, clock=clock, reserve_s=10)
+    ns = []
+    for _ in range(10):
+        n = b.next_n()
+        ns.append(n)
+        if n:
+            clock.t += 30
+            b.record(n, 30)
+        else:
+            b.record(0, 0)
+    assert ns[0] == 8 and 1 in ns and ns[-1] == 0
+    assert all(a >= c for a, c in zip(ns, ns[1:]))  # never grows back here
+
+
+def test_run_with_no_budget_still_writes_every_id(tmp_path):
+    split, out = make_split(tmp_path), tmp_path / "result"
+    main(split, out, budget_seconds=0, llms=[FakeLLM()], n_candidates=2, cache_dir=tmp_path / "cache")
+    rows = [json.loads(l) for l in (out / "submission.jsonl").read_text(encoding="utf-8").splitlines()]
+    assert sorted(r["id"] for r in rows) == ["q1", "q2", "q3"] and all(r["type"] == "abstain" for r in rows)

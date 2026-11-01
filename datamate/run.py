@@ -21,6 +21,38 @@ from datamate.loader import cache_path, load_cached
 from datamate.vote import cluster, decide, features
 
 SAMPLE_TEMPERATURE = 0.7
+RESERVE_S = 600  # stop starting questions 10 min before the deadline
+
+
+class Budget:
+    """Time watchdog: halve N when the measured cost per candidate no longer fits; 0 = abstain (inside the reserve)."""
+
+    def __init__(self, total_s: float, n_questions: int, n_max: int, clock=time.monotonic,
+                 reserve_s: float = RESERVE_S, parallel: int = 1):
+        self.clock, self.deadline = clock, clock() + total_s - reserve_s
+        self.left, self.n_max, self.parallel = n_questions, n_max, parallel
+        self.sec_per_cand: float | None = None
+        self.lock = threading.Lock()
+
+    def next_n(self) -> int:
+        with self.lock:
+            remaining = self.deadline - self.clock()
+            if remaining <= 0:
+                return 0
+            if self.sec_per_cand is None:
+                return self.n_max
+            per_q = remaining * self.parallel / max(self.left, 1)
+            n = self.n_max
+            while n > 1 and n * self.sec_per_cand > per_q:
+                n //= 2
+            return n
+
+    def record(self, n: int, seconds: float) -> None:
+        with self.lock:
+            self.left -= 1
+            if n:
+                s = seconds / n
+                self.sec_per_cand = s if self.sec_per_cand is None else 0.7 * self.sec_per_cand + 0.3 * s
 
 
 def solve(q: dict, ctx: Context, llm, n: int, bank: list[dict]) -> tuple[dict, dict]:
@@ -43,6 +75,7 @@ def solve(q: dict, ctx: Context, llm, n: int, bank: list[dict]) -> tuple[dict, d
 
 def main(data_dir: Path, result_dir: Path, budget_seconds: float, llms: list, n_candidates: int,
          cache_dir: Path, fewshot_path: Path | None = None, workers_per_llm: int = 2) -> None:
+    t_start = time.monotonic()  # loading shops counts against the budget
     data_dir, result_dir = Path(data_dir), Path(result_dir)
     (result_dir / "logs").mkdir(parents=True, exist_ok=True)
     with open(data_dir / "questions.jsonl", encoding="utf-8") as f:
@@ -58,14 +91,21 @@ def main(data_dir: Path, result_dir: Path, budget_seconds: float, llms: list, n_
         except Exception:
             print(f"load failed for {b}:\n{traceback.format_exc()}", flush=True)  # its questions abstain
     server = {b: llms[i % len(llms)] for i, b in enumerate(shops)}  # fixed shop -> server assignment
+    budget = Budget(budget_seconds - (time.monotonic() - t_start), len(qs), n_candidates,
+                    parallel=workers_per_llm * len(llms))
 
     def job(q):
+        n, t0 = budget.next_n(), time.monotonic()
         try:
+            if n == 0:
+                return {"type": "abstain"}, {"id": q["id"], "final": {"type": "abstain"}, "error": "time budget exhausted"}
             if q["business_id"] not in ctxs:
                 raise RuntimeError("business failed to load")
-            return solve(q, ctxs[q["business_id"]], server[q["business_id"]], n_candidates, bank)
+            return solve(q, ctxs[q["business_id"]], server[q["business_id"]], n, bank)
         except Exception:
             return {"type": "abstain"}, {"id": q["id"], "final": {"type": "abstain"}, "error": traceback.format_exc()[-2000:]}
+        finally:
+            budget.record(n, time.monotonic() - t0)
 
     done, lock = set(), threading.Lock()
     with open(result_dir / "submission.jsonl", "w", encoding="utf-8") as sub, \
