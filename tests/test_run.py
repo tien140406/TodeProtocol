@@ -69,3 +69,19 @@ def test_run_with_no_budget_still_writes_every_id(tmp_path):
     main(split, out, budget_seconds=0, llms=[FakeLLM()], n_candidates=2, cache_dir=tmp_path / "cache")
     rows = [json.loads(l) for l in (out / "submission.jsonl").read_text(encoding="utf-8").splitlines()]
     assert sorted(r["id"] for r in rows) == ["q1", "q2", "q3"] and all(r["type"] == "abstain" for r in rows)
+
+
+class LowConfidence:
+    tau = 0.5
+
+    def predict(self, feats):
+        return 0.1
+
+
+def test_calibrator_low_p_abstains(tmp_path):
+    split, out = make_split(tmp_path), tmp_path / "result"
+    main(split, out, budget_seconds=3600, llms=[FakeLLM()], n_candidates=1, cache_dir=tmp_path / "cache",
+         calibrator=LowConfidence())
+    rows = {r["id"]: r for r in map(json.loads, (out / "submission.jsonl").read_text(encoding="utf-8").splitlines())}
+    assert rows["q1"]["type"] == "abstain"
+    assert json.loads((out / "logs" / "q1.json").read_text(encoding="utf-8"))["p"] == 0.1

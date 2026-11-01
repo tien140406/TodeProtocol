@@ -9,6 +9,7 @@ dependencies = [
     "duckdb>=1.1",
     "rapidfuzz>=3.9",
     "openai>=1.50",
+    "scikit-learn>=1.5",
 ]
 
 [dependency-groups]

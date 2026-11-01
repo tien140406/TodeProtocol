@@ -15,6 +15,7 @@ from datetime import date
 from pathlib import Path
 
 from datamate.agent import Context, attempt, prepare
+from datamate.calibrate import Calibrator
 from datamate.fewshot import load_bank, select_fewshots
 from datamate.llm import LLM, candidate_seed
 from datamate.loader import cache_path, load_cached
@@ -55,7 +56,7 @@ class Budget:
                 self.sec_per_cand = s if self.sec_per_cand is None else 0.7 * self.sec_per_cand + 0.3 * s
 
 
-def solve(q: dict, ctx: Context, llm, n: int, bank: list[dict]) -> tuple[dict, dict]:
+def solve(q: dict, ctx: Context, llm, n: int, bank: list[dict], calibrator=None) -> tuple[dict, dict]:
     t0 = time.time()
     as_of = date.fromisoformat(q["as_of_date"])
     ctx = dataclasses.replace(ctx, fewshots=select_fewshots(q["question"], bank))
@@ -64,8 +65,9 @@ def solve(q: dict, ctx: Context, llm, n: int, bank: list[dict]) -> tuple[dict, d
              for i in range(n)]
     clusters = cluster([c.answer for c in cands])
     feats = features(clusters, n, [c.repairs for c in cands], hits[0].score if hits else 0.0, flags)
-    final = decide(clusters, flags)
-    log = {"id": q["id"], "final": final, "seconds": round(time.time() - t0, 2), "flags": flags,
+    p = calibrator.predict(feats) if calibrator else None
+    final = decide(clusters, flags, p, calibrator.tau if calibrator else 0.0)
+    log = {"id": q["id"], "final": final, "seconds": round(time.time() - t0, 2), "flags": flags, "p": p,
            "prompt_hash": hashlib.sha1(json.dumps(msgs, ensure_ascii=False).encode()).hexdigest()[:16],
            "features": feats, "clusters": [{"answer": c.answer, "members": c.members} for c in clusters],
            "candidates": [{"code": c.code, "answer": c.answer, "error": c.error, "repairs": c.repairs,
@@ -74,7 +76,7 @@ def solve(q: dict, ctx: Context, llm, n: int, bank: list[dict]) -> tuple[dict, d
 
 
 def main(data_dir: Path, result_dir: Path, budget_seconds: float, llms: list, n_candidates: int,
-         cache_dir: Path, fewshot_path: Path | None = None, workers_per_llm: int = 2) -> None:
+         cache_dir: Path, fewshot_path: Path | None = None, workers_per_llm: int = 2, calibrator=None) -> None:
     t_start = time.monotonic()  # loading shops counts against the budget
     data_dir, result_dir = Path(data_dir), Path(result_dir)
     (result_dir / "logs").mkdir(parents=True, exist_ok=True)
@@ -101,7 +103,7 @@ def main(data_dir: Path, result_dir: Path, budget_seconds: float, llms: list, n_
                 return {"type": "abstain"}, {"id": q["id"], "final": {"type": "abstain"}, "error": "time budget exhausted"}
             if q["business_id"] not in ctxs:
                 raise RuntimeError("business failed to load")
-            return solve(q, ctxs[q["business_id"]], server[q["business_id"]], n, bank)
+            return solve(q, ctxs[q["business_id"]], server[q["business_id"]], n, bank, calibrator)
         except Exception:
             return {"type": "abstain"}, {"id": q["id"], "final": {"type": "abstain"}, "error": traceback.format_exc()[-2000:]}
         finally:
@@ -129,7 +131,9 @@ if __name__ == "__main__":
     env = os.environ.get
     urls = env("DATAMATE_LLM_URLS", "http://127.0.0.1:8000/v1,http://127.0.0.1:8001/v1").split(",")
     model = env("DATAMATE_MODEL", "qwen")
+    cal_path = Path(env("DATAMATE_CALIBRATOR", "calibrator.pkl"))
     main(Path(env("DATAMATE_DATA", "/data")), Path(env("DATAMATE_RESULT", "/result")),
          float(env("DATAMATE_BUDGET_S", str(6 * 3600 - 1800))), [LLM(u, model) for u in urls],
          int(env("DATAMATE_N", "4")), Path(env("DATAMATE_CACHE", "/tmp/datamate_cache")),
-         Path(env("DATAMATE_FEWSHOT", "fewshot/bank.jsonl")))
+         Path(env("DATAMATE_FEWSHOT", "fewshot/bank.jsonl")),
+         calibrator=Calibrator.load(cal_path) if cal_path.exists() else None)
