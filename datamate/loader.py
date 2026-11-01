@@ -1,0 +1,253 @@
+"""Deterministic loader: every CSV/XLSX/SQLite file of a shop -> typed pandas tables + README."""
+import csv
+import re
+import sqlite3
+from dataclasses import dataclass, field
+from datetime import date, datetime, time
+from pathlib import Path
+
+import openpyxl
+import pandas as pd
+
+from datamate.cleaners import norm_key, parse_date, parse_number
+
+HEADER_SCAN_ROWS = 20
+TYPE_THRESHOLD = 0.9
+_DATE_NAME = re.compile(r"ngay|date|gio|thoi gian|han dung|han su dung|time")
+_KEEP_STR_NAME = re.compile(r"^ma\b|^ma[ _]|phone|sdt|dien thoai|vach|barcode|bien so|so lo|^so (phieu|ct|chung tu|hd)|imei|serial|so seri")
+_FOOTER = re.compile(r"^(cong|tong|ghi chu)\b")
+_STEM_SUFFIX = re.compile(r"(_T\d{1,2}_\d{4}|_Thang\d{1,2}_\d{4}|_\d+)$", re.I)
+_YEAR = re.compile(r"(20\d{2})")
+_DATA_END = re.compile(r"Dữ liệu có đến hết (\d{1,2}/\d{1,2}/\d{4})")
+_TIME = re.compile(r"(\d{1,2}):(\d{2})(?::(\d{2}))?")
+
+
+@dataclass
+class Table:
+    name: str
+    df: pd.DataFrame
+    raw_columns: list[str]
+    descriptions: dict[str, str] = field(default_factory=dict)
+    parse_fail: dict[str, float] = field(default_factory=dict)  # column -> share of non-empty cells lost when typing
+
+
+@dataclass
+class Business:
+    business_id: str
+    readme: str
+    tables: dict[str, Table]
+    data_end: date | None
+    data_start: date | None
+
+
+def _readme_columns(readme: str) -> dict[str, dict[str, str]]:
+    """{file name: {column: description}} from '## Cột trong `f`' sections."""
+    out, cur = {}, None
+    for line in readme.splitlines():
+        m = re.match(r"^##\s*Cột trong\s*`([^`]+)`", line)
+        if m:
+            cur = out.setdefault(m.group(1), {})
+            continue
+        if line.startswith("## "):
+            cur = None
+        m = re.match(r"^\s*-\s*\*\*(.+?)\*\*\s*:\s*(.*)$", line)
+        if cur is not None and m:
+            cur[m.group(1).strip()] = m.group(2).strip()
+    return out
+
+
+def _empty(v) -> bool:
+    return v is None or (isinstance(v, str) and not v.strip()) or (isinstance(v, float) and v != v)
+
+
+def _find_header(rows: list[list], known: set[str]) -> int:
+    best, best_score = 0, (-1, -1)
+    for i, row in enumerate(rows[:HEADER_SCAN_ROWS]):
+        cells = [c for c in row if isinstance(c, str) and c.strip()]
+        score = (sum(norm_key(c) in known for c in cells), len(cells))
+        if score > best_score:
+            best, best_score = i, score
+    return best
+
+
+def _frame(rows: list[list], known: set[str]) -> pd.DataFrame | None:
+    rows = [list(r) for r in rows if r is not None]
+    if not rows:
+        return None
+    width = max(len(r) for r in rows)
+    rows = [r + [None] * (width - len(r)) for r in rows]
+    h = _find_header(rows, known)
+    cols, seen = [], {}
+    for j, c in enumerate(rows[h]):
+        name = str(c).strip() if not _empty(c) else f"col_{j}"
+        seen[name] = seen.get(name, 0) + 1
+        cols.append(name if seen[name] == 1 else f"{name}_{seen[name]}")
+    header = [None if _empty(c) else str(c).strip() for c in rows[h]]
+    body = []
+    for r in rows[h + 1:]:
+        vals = [None if _empty(v) else (v.strip() if isinstance(v, str) else v) for v in r]
+        filled = [v for v in vals if v is not None]
+        if not filled or vals == header:  # blank line or header repeated by the export
+            continue
+        if len(filled) <= 2 and isinstance(filled[0], str) and _FOOTER.match(norm_key(filled[0])):
+            continue  # "Cộng ...", "Tổng ...", "Ghi chú: ..." footer lines
+        body.append(vals)
+    df = pd.DataFrame(body, columns=cols, dtype=object)
+    empty_cols = [c for c in df.columns if c.startswith("col_") and df[c].isna().all()]
+    return df.drop(columns=empty_cols)
+
+
+def _to_datetime(v, year: int | None):
+    if isinstance(v, datetime):
+        return v
+    d = parse_date(v, default_year=year, allow_serial=True)
+    if d is None:
+        return None
+    if isinstance(v, float) and not v.is_integer():  # Excel serial with time fraction
+        return pd.Timestamp(datetime(1899, 12, 30)) + pd.to_timedelta(v, unit="D")
+    m = _TIME.search(v) if isinstance(v, str) else None
+    t = time(int(m.group(1)), int(m.group(2)), int(m.group(3) or 0)) if m else time()
+    return datetime.combine(d, t)
+
+
+def _as_text(v):
+    if v is None:
+        return None
+    if isinstance(v, float) and v.is_integer():
+        return str(int(v))
+    return str(v)
+
+
+def _coerce(df: pd.DataFrame, years: list[int | None], descriptions: dict[str, str]) -> tuple[pd.DataFrame, dict[str, float]]:
+    df = df.copy()
+    fails = {}
+    for c in df.columns:
+        if c.startswith("_"):
+            continue
+        s = df[c]
+        mask = s.notna()
+        n = int(mask.sum())
+        if n == 0:
+            continue
+        key = norm_key(c)
+        if _DATE_NAME.search(key) or _DATE_NAME.search(norm_key(descriptions.get(c, ""))[:20]):
+            parsed = [_to_datetime(v, y) if m else None for v, y, m in zip(s, years, mask)]
+            ok = sum(p is not None for p in parsed)
+            if ok >= TYPE_THRESHOLD * n:
+                fails[c] = 1 - ok / n
+                df[c] = pd.to_datetime(pd.Series(parsed, index=df.index), errors="coerce")
+                continue
+        if _KEEP_STR_NAME.search(key) or any(isinstance(v, str) and re.match(r"^0\d", v) for v in s[mask]):
+            df[c] = s.map(_as_text)
+            continue
+        nums = [parse_number(v) if m else None for v, m in zip(s, mask)]
+        ok = sum(x is not None for x in nums)
+        if ok >= TYPE_THRESHOLD * n:
+            fails[c] = 1 - ok / n
+            df[c] = pd.to_numeric(pd.Series(nums, index=df.index, dtype=object), errors="coerce")
+        else:
+            df[c] = s.map(lambda v: None if v is None else (v if isinstance(v, str) else str(v)))
+    return df, fails
+
+
+def _sheet_year(*names: str) -> int | None:
+    for n in names:
+        m = _YEAR.search(n)
+        if m:
+            return int(m.group(1))
+    return None
+
+
+def _raw_sheets(path: Path, known: set[str]):
+    """Yield (sheet_name, raw DataFrame) for csv/xlsx files."""
+    if path.suffix.lower() == ".csv":
+        with open(path, encoding="utf-8-sig", newline="") as f:
+            yield "", _frame(list(csv.reader(f)), known)
+    else:
+        wb = openpyxl.load_workbook(path, read_only=True, data_only=True)
+        try:
+            for ws in wb.worksheets:
+                yield ws.title, _frame(list(ws.iter_rows(values_only=True)), known)
+        finally:
+            wb.close()
+
+
+def load_business(path: Path) -> Business:
+    path = Path(path)
+    readme_path = path / "README.md"
+    readme = readme_path.read_text(encoding="utf-8") if readme_path.exists() else ""
+    readme_cols = _readme_columns(readme)
+    groups: dict[tuple, list] = {}  # (stem, columns) -> [(source, year, df)]
+    tables: dict[str, Table] = {}
+    for f in sorted(path.iterdir()):
+        ext = f.suffix.lower()
+        if ext in (".sqlite", ".db"):
+            con = sqlite3.connect(f"file:{f}?mode=ro", uri=True)
+            try:
+                names = [r[0] for r in con.execute("select name from sqlite_master where type='table'")]
+                for t in names:
+                    raw = pd.read_sql_query(f'select * from "{t}"', con).astype(object)
+                    raw = raw.where(raw.notna(), None)
+                    df, fails = _coerce(raw, [None] * len(raw), {})
+                    df["_source"] = f"{f.name}|{t}"
+                    tables[t] = Table(t, df, list(raw.columns), {}, fails)
+            finally:
+                con.close()
+            continue
+        if ext not in (".csv", ".xlsx", ".xlsm"):
+            continue
+        desc = readme_cols.get(f.name, {})
+        known = {norm_key(c) for c in desc}
+        stem = _STEM_SUFFIX.sub("", f.stem)
+        for sheet, df in _raw_sheets(f, known):
+            if df is None or df.empty:
+                continue
+            key = (stem, tuple(df.columns))
+            groups.setdefault(key, []).append((f"{f.name}|{sheet}" if sheet else f.name,
+                                               _sheet_year(sheet, f.stem), df, desc))
+    stems = {}
+    for stem, _ in groups:
+        stems[stem] = stems.get(stem, 0) + 1
+    for (stem, cols), parts in groups.items():
+        name = stem if stems[stem] == 1 else f"{stem}__{parts[0][0].split('|')[-1]}"
+        raw = pd.concat([p[2].assign(_source=p[0]) for p in parts], ignore_index=True)
+        years = [p[1] for p in parts for _ in range(len(p[2]))]
+        desc = parts[0][3]
+        df, fails = _coerce(raw, years, desc)
+        tables[name] = Table(name, df, list(cols), desc, fails)
+    m = _DATA_END.search(readme)
+    data_end = datetime.strptime(m.group(1), "%d/%m/%Y").date() if m else None
+    return Business(path.name, readme, tables, data_end, _data_start(tables))
+
+
+def _data_start(tables: dict[str, Table]) -> date | None:
+    dated = [t for t in tables.values() if any(pd.api.types.is_datetime64_any_dtype(t.df[c]) for c in t.df.columns)]
+    if not dated:
+        return None
+    t = max(dated, key=lambda t: len(t.df))
+    mins = [t.df[c].min() for c in t.df.columns if pd.api.types.is_datetime64_any_dtype(t.df[c])]
+    mins = [m for m in mins if pd.notna(m)]
+    return min(mins).date() if mins else None
+
+
+def schema_summary(b: Business, n_rows: int = 3) -> str:
+    out = []
+    for t in b.tables.values():
+        df = t.df
+        out.append(f"### bảng `{t.name}` ({len(df)} dòng)")
+        for c in df.columns:
+            if c == "_source":
+                continue
+            s = df[c].dropna()
+            if pd.api.types.is_datetime64_any_dtype(df[c]):
+                info = f"datetime, {s.min()} .. {s.max()}" if len(s) else "datetime, rỗng"
+            elif pd.api.types.is_numeric_dtype(df[c]):
+                info = f"number, {s.min()} .. {s.max()}" if len(s) else "number, rỗng"
+            else:
+                vals = s.astype(str).value_counts().index[:5].tolist()
+                info = f"text, {s.nunique()} giá trị khác nhau, vd: {vals}"
+            d = t.descriptions.get(c)
+            out.append(f"- `{c}`: {info}" + (f" — {d}" if d else ""))
+        out.append(df.drop(columns="_source").head(n_rows).to_string(index=False, max_colwidth=40))
+        out.append("")
+    return "\n".join(out)
