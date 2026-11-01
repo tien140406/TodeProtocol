@@ -38,7 +38,7 @@ def system_prompt(rulebook: str) -> str:
 
 
 def build_messages(question: str, as_of: date, b: Business, rulebook: str, fewshots: list[dict],
-                   hits: list[EntityHit], flags: list[str]) -> list[dict]:
+                   hits: list[EntityHit], flags: list[str], expected_type: str | None = None) -> list[dict]:
     parts = [f"# README của shop\n{b.readme.strip()}",
              f"# Các bảng (đã làm sạch)\nDữ liệu từ {b.data_start} đến {b.data_end}.\n{schema_summary(b)}"]
     if hits:
@@ -50,5 +50,7 @@ def build_messages(question: str, as_of: date, b: Business, rulebook: str, fewsh
         parts.append(f"# Ví dụ (shop khác)\nCâu hỏi: {fs['question']}\n```python\n{fs['code']}\n```")
     norm = normalize_question(question)
     hint = f"\n(đọc là: {norm})" if norm != question.lower().strip() else ""
+    if expected_type:
+        hint += f"\nKiểu đáp án dự kiến: {expected_type} (đổi nếu câu hỏi rõ ràng cần kiểu khác)"
     parts.append(f"# Câu hỏi\nHôm nay (as_of): {as_of.isoformat()}\n{question}{hint}")
     return [{"role": "system", "content": system_prompt(rulebook)}, {"role": "user", "content": "\n\n".join(parts)}]

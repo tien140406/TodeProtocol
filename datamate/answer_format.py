@@ -112,3 +112,16 @@ def format_answer(type_: str, value) -> dict | None:
     else:
         return None
     return None if v is None else {"type": type_, "answer": v}
+
+
+def relabel(type_: str, value, expected: str | None) -> str:
+    """Fix the type label when the value already fits the expected type (e.g. string '2025-10' for a 'tháng nào' question)."""
+    if not expected or type_ == expected or type_ == "unanswerable":
+        return type_
+    safe = {
+        ("number", "percent"): lambda v: _num(v) is not None,
+        ("string", "date"): lambda v: isinstance(v, str) and bool(_ISO.match(v.strip())),
+        ("list", "string"): lambda v: isinstance(v, (list, tuple)) and len(v) == 1 and isinstance(v[0], str),
+        ("string", "list"): lambda v: isinstance(v, str),
+    }.get((type_, expected))
+    return expected if safe and safe(value) else type_

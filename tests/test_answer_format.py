@@ -63,3 +63,15 @@ def test_table_from_dataframe():
 def test_unanswerable_and_unknown():
     assert format_answer("unanswerable", "shop không ghi địa chỉ") == {"type": "unanswerable", "reason": "shop không ghi địa chỉ"}
     assert format_answer("weird", 1) is None
+
+
+def test_relabel_only_safe_conversions():
+    from datamate.answer_format import relabel
+    assert relabel("number", -0.85, "percent") == "percent"
+    assert relabel("string", "2025-10", "date") == "date"
+    assert relabel("list", ["Latte (M)"], "string") == "string"
+    assert relabel("string", "Latte (M)", "list") == "list"
+    assert relabel("number", 5, "list") == "number"
+    assert relabel("string", "abc", "date") == "string"
+    assert relabel("number", 5, None) == "number"
+    assert relabel("unanswerable", "x", "number") == "unanswerable"

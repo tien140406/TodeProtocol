@@ -54,3 +54,9 @@ def test_contract_warns_about_datetime_vs_date():
 def test_contract_offers_sql_helper():
     from datamate.prompt import CONTRACT
     assert "sql(" in CONTRACT
+
+
+def test_prompt_shows_expected_type():
+    b = shop({"So": pd.DataFrame({"Hàng": ["a", "b", "c"]})})
+    user = build_messages("q", date(2026, 7, 9), b, "RB", [], [], [], expected_type="percent")[-1]["content"]
+    assert "Kiểu đáp án dự kiến: percent" in user

@@ -60,3 +60,10 @@ def test_contract_shows_filter_idiom():
 def test_contract_asks_for_short_code():
     from datamate.prompt import CONTRACT
     assert "không viết comment" in CONTRACT
+
+
+def test_attempt_relabels_to_expected_type(shop_pickle):
+    reply = "```python\ndef answer(tables, periods, as_of):\n    return {'type': 'string', 'value': '2025-03'}\n```"
+    c = attempt("tháng nào bán nhiều nhất", date(2025, 3, 31), ctx(shop_pickle), FakeLLM([reply]), seed=1,
+                temperature=0.0, expected_type="date")
+    assert c.answer == {"type": "date", "answer": "2025-03"}
