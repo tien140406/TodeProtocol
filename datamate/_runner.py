@@ -8,8 +8,10 @@ import inspect
 import io
 import json
 import math
+import os
 import pickle
 import sys
+import tempfile
 import traceback
 from datetime import date, datetime
 from types import SimpleNamespace
@@ -20,6 +22,8 @@ import pandas as pd
 from datamate import periods
 
 MAX_ERROR = 2000
+DEFAULT_MEM_MB = 16384  # per sandbox; 4 run at once -> 64 GB of the 512 GB grading machine
+pd.options.mode.copy_on_write = True
 
 
 def jsonable(v):
@@ -49,16 +53,46 @@ def periods_api(cal: pd.DataFrame) -> SimpleNamespace:
     return SimpleNamespace(**fns)
 
 
+def limit_memory() -> int:
+    """Cap this process's address space (POSIX) so runaway code raises MemoryError instead of exhausting the host."""
+    mb = int(os.environ.get("DATAMATE_SANDBOX_MEM_MB", DEFAULT_MEM_MB))
+    try:
+        import resource
+        resource.setrlimit(resource.RLIMIT_AS, (mb * 1024**2, mb * 1024**2))
+    except (ImportError, ValueError, OSError):
+        pass  # Windows dev machine: no RLIMIT; the timeout still applies
+    return mb
+
+
+def sql_helper(tables: dict, mem_mb: int | None = None):
+    """sql('select ...') over the tables with DuckDB: memory-capped, spills big joins/sorts to disk."""
+    con = None
+
+    def sql(query: str) -> pd.DataFrame:
+        nonlocal con
+        if con is None:
+            import duckdb
+            limit = mem_mb or int(os.environ.get("DATAMATE_SANDBOX_MEM_MB", DEFAULT_MEM_MB))
+            con = duckdb.connect(config={"memory_limit": f"{limit // 2}MB", "threads": 2,
+                                         "temp_directory": os.path.join(tempfile.gettempdir(), "datamate_duck")})
+            for name, df in tables.items():
+                con.register(name, df)
+        return con.execute(query).df()
+
+    return sql
+
+
 def main() -> None:
+    limit_memory()
     pkl, cal_path, as_of = sys.argv[1], sys.argv[2], date.fromisoformat(sys.argv[3])
     code = sys.stdin.buffer.read().decode("utf-8")  # -I ignores PYTHONIOENCODING; Windows default is cp1252
     sys.stdout.reconfigure(encoding="utf-8")
     try:
         with open(pkl, "rb") as f:
             b = pickle.load(f)
-        tables = {k: t.df.drop(columns="_source").copy() for k, t in b.tables.items()}
+        tables = {k: t.df.drop(columns="_source") for k, t in b.tables.items()}  # copy-on-write: no duplicate data
         api = periods_api(periods.load_calendar(cal_path))
-        ns = {}
+        ns = {"sql": sql_helper(tables)}
         with contextlib.redirect_stdout(io.StringIO()):
             exec(compile(code, "<candidate>", "exec"), ns)
             if not callable(ns.get("answer")):

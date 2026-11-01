@@ -49,3 +49,8 @@ def test_prompt_carries_normalized_question():
 def test_contract_warns_about_datetime_vs_date():
     from datamate.prompt import CONTRACT
     assert ".dt.date" in CONTRACT
+
+
+def test_contract_offers_sql_helper():
+    from datamate.prompt import CONTRACT
+    assert "sql(" in CONTRACT

@@ -15,7 +15,7 @@ from pathlib import Path
 
 from datamate.agent import Context, attempt, prepare
 from datamate.llm import LLM, candidate_seed
-from datamate.loader import cache_path, load_cached
+from datamate.loader import cache_path, load_all
 from datamate.scorer import score_file
 
 CACHE = Path(".cache/businesses")
@@ -51,10 +51,9 @@ def main() -> None:
     qs = [json.loads(l) for l in open(a.split / "questions.jsonl", encoding="utf-8")]
     sample = stratified(qs, a.sample, a.seed) if a.sample else qs
     rulebook = (a.split / "rulebook.md").read_text(encoding="utf-8")
-    ctxs = {}
-    for b in sorted({q["business_id"] for q in sample}):
-        d = a.split / "data" / b
-        ctxs[b] = Context(load_cached(d, CACHE), cache_path(d, CACHE), a.split / "calendar.csv", rulebook)
+    shops = sorted({q["business_id"] for q in sample})
+    loaded = load_all([a.split / "data" / b for b in shops], CACHE)
+    ctxs = {b: Context(loaded[b], cache_path(a.split / "data" / b, CACHE), a.split / "calendar.csv", rulebook) for b in shops}
     llm = LLM(a.base_url, a.model)
 
     def solve(q):

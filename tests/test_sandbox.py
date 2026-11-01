@@ -58,3 +58,22 @@ def test_dataframe_value_is_serialized(shop_pickle):
     code = "def answer(tables, periods, as_of):\n    return {'type': 'table', 'value': tables['SoBanHang'][['Tiền']]}\n"
     r = run_candidate(code, *shop_pickle, date(2025, 3, 31))
     assert r.ok and r.value == {"columns": ["Tiền"], "rows": [[1000], [2500]]}
+
+
+def test_sql_helper_runs_duckdb_on_tables(shop_pickle):
+    code = "def answer(tables, periods, as_of):\n    return {'type': 'number', 'value': sql('select sum(\"Tiền\") as s from \"SoBanHang\"')['s'][0]}\n"
+    r = run_candidate(code, *shop_pickle, date(2025, 3, 31))
+    assert r.ok and r.value == 3500
+
+
+def test_source_column_hidden_from_candidate(shop_pickle):
+    code = "def answer(tables, periods, as_of):\n    return {'type': 'list', 'value': list(tables['SoBanHang'].columns)}\n"
+    assert run_candidate(code, *shop_pickle, date(2025, 3, 31)).value == ["Ngày", "Tiền"]
+
+
+@pytest.mark.skipif(not hasattr(__import__("os"), "fork"), reason="RLIMIT_AS only on POSIX (the Docker image)")
+def test_memory_cap_turns_runaway_code_into_error(shop_pickle, monkeypatch):
+    monkeypatch.setenv("DATAMATE_SANDBOX_MEM_MB", "1024")
+    code = "def answer(tables, periods, as_of):\n    x = bytearray(4 * 1024**3)\n    return {'type': 'number', 'value': 1}\n"
+    r = run_candidate(code, *shop_pickle, date(2025, 3, 31))
+    assert not r.ok and "MemoryError" in r.error

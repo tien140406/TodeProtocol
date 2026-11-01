@@ -27,7 +27,8 @@ def answer(tables, periods, as_of):
 - So sánh tên không phân biệt hoa thường, dấu câu; khớp mã nếu có.
 - Cột ngày là datetime64: so với `date` thì dùng df[c].dt.date (ví dụ df[c].dt.date == as_of, (df[c].dt.date >= s) & (df[c].dt.date <= e)); không so trực tiếp df[c] == as_of.
 - Lọc dòng bằng df[mask1 & mask2] (không viết df[mask1] & mask2); không apply/iterrows theo dòng — bảng có thể hàng trăm nghìn dòng.
-- Chỉ dùng pandas, numpy, datetime, re. Không đọc file, không in, không gọi mạng.
+- Có sẵn hàm sql("select ... from \"TenBang\"") chạy DuckDB trên các bảng trên, trả DataFrame; tên bảng, tên cột đặt trong ngoặc kép. Nên dùng cho phép nối (join) hoặc gom nhóm trên bảng lớn.
+- Chỉ dùng pandas, numpy, datetime, re và sql(). Không đọc file, không in, không gọi mạng.
 """
 
 

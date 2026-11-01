@@ -171,3 +171,16 @@ def test_load_cached_reuses_pickle(tmp_path):
     make_xlsx(d / "So.xlsx", {"S": [["Ngày", "Tiền"], ["05/03/2025", 1]]})
     b2 = load_cached(d, cache)
     assert b2.tables["So"].df.equals(b1.tables["So"].df)
+
+
+def test_load_all_parallel_isolates_failures(tmp_path):
+    from datamate.loader import Business, load_all
+    good = make_shop(tmp_path)
+    make_xlsx(good / "So.xlsx", {"S": [["Ngày", "Tiền"], ["05/03/2025", 1]]})
+    bad = tmp_path / "shop_bad"
+    bad.mkdir()
+    (bad / "So.xlsx").write_bytes(b"not a real xlsx")
+    res = load_all([good, bad], tmp_path / "cache", workers=2)
+    assert isinstance(res["shop_x"], Business) and res["shop_x"].tables["So"].df["Tiền"].tolist() == [1]
+    assert isinstance(res["shop_bad"], Exception)
+    assert load_all([good], tmp_path / "cache", workers=1)["shop_x"].tables["So"].df.equals(res["shop_x"].tables["So"].df)

@@ -276,3 +276,24 @@ def load_cached(path: Path, cache_dir: Path) -> Business:
         pickle.dump(b, f)
     tmp.replace(target)  # atomic: a crash never leaves a half-written cache
     return b
+
+
+def _load_one(args):
+    path, cache_dir = args
+    try:
+        return path.name, load_cached(path, cache_dir)
+    except Exception as e:  # one broken shop must not stop the others
+        return path.name, e
+
+
+def load_all(paths: list[Path], cache_dir: Path, workers: int | None = None) -> dict[str, "Business | Exception"]:
+    """Load shops in parallel processes (openpyxl parsing is CPU-bound); failures come back as exceptions."""
+    import os
+    from concurrent.futures import ProcessPoolExecutor
+
+    jobs = [(Path(p), Path(cache_dir)) for p in paths]
+    workers = workers or min(len(jobs), os.cpu_count() or 1) or 1
+    if workers == 1:
+        return dict(map(_load_one, jobs))
+    with ProcessPoolExecutor(workers) as ex:
+        return dict(ex.map(_load_one, jobs))

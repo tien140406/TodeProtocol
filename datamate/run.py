@@ -18,7 +18,7 @@ from datamate.agent import Context, attempt, prepare
 from datamate.calibrate import Calibrator
 from datamate.fewshot import load_bank, select_fewshots
 from datamate.llm import LLM, candidate_seed
-from datamate.loader import cache_path, load_cached
+from datamate.loader import cache_path, load_all
 from datamate.vote import cluster, decide, features
 
 SAMPLE_TEMPERATURE = 0.7
@@ -86,12 +86,11 @@ def main(data_dir: Path, result_dir: Path, budget_seconds: float, llms: list, n_
     bank = load_bank(fewshot_path)
     shops = sorted({q["business_id"] for q in qs})
     ctxs = {}
-    for b in shops:
-        d = data_dir / "data" / b
-        try:
-            ctxs[b] = Context(load_cached(d, cache_dir), cache_path(d, cache_dir), data_dir / "calendar.csv", rulebook)
-        except Exception:
-            print(f"load failed for {b}:\n{traceback.format_exc()}", flush=True)  # its questions abstain
+    for b, res in load_all([data_dir / "data" / b for b in shops], cache_dir).items():
+        if isinstance(res, Exception):
+            print(f"load failed for {b}: {res!r}", flush=True)  # its questions abstain
+        else:
+            ctxs[b] = Context(res, cache_path(data_dir / "data" / b, cache_dir), data_dir / "calendar.csv", rulebook)
     server = {b: llms[i % len(llms)] for i, b in enumerate(shops)}  # fixed shop -> server assignment
     budget = Budget(budget_seconds - (time.monotonic() - t_start), len(qs), n_candidates,
                     parallel=workers_per_llm * len(llms))
