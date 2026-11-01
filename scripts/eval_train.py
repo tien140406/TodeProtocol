@@ -13,8 +13,9 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 from pathlib import Path
 
-from datamate.agent import Context, attempt, prepare
-from datamate.llm import LLM, candidate_seed
+from datamate.agent import Context
+from datamate.llm import LLM
+from datamate.run import solve as run_solve
 from datamate.loader import cache_path, load_all
 from datamate.scorer import score_file
 
@@ -45,6 +46,7 @@ def main() -> None:
     ap.add_argument("--base-url", default="http://127.0.0.1:8080/v1")
     ap.add_argument("--model", default="qwen")
     ap.add_argument("--workers", type=int, default=2)
+    ap.add_argument("--n", type=int, default=1)
     ap.add_argument("--out", type=Path, required=True)
     a = ap.parse_args()
     a.out.mkdir(parents=True, exist_ok=True)
@@ -57,13 +59,9 @@ def main() -> None:
     llm = LLM(a.base_url, a.model)
 
     def solve(q):
-        as_of = date.fromisoformat(q["as_of_date"])
-        try:
-            msgs, flags, _ = prepare(q["question"], as_of, ctxs[q["business_id"]])
-            c = attempt(q["question"], as_of, ctxs[q["business_id"]], llm, candidate_seed(q["id"], 0), 0.0, msgs)
-            sub = c.answer or {"type": "abstain"}
-            log = {"id": q["id"], "question": q["question"], "flags": flags, "code": c.code, "raw": c.raw,
-                   "error": c.error, "repairs": c.repairs, "seconds": round(c.seconds, 1), "answer": sub}
+        try:  # same path as the submission pipeline (decide() included), N candidates
+            sub, log = run_solve(q, ctxs[q["business_id"]], llm, a.n, [])
+            log["question"] = q["question"]
         except Exception as e:  # one bad question must not stop the run
             sub, log = {"type": "abstain"}, {"id": q["id"], "error": repr(e)}
         return {"id": q["id"], **sub}, log
@@ -84,7 +82,7 @@ def main() -> None:
                 g.write(line)
     r = score_file(a.out / "submission.jsonl", a.out / "answers_subset.jsonl", a.split / "questions.jsonl")
     (a.out / "score.json").write_text(json.dumps(r, ensure_ascii=False, indent=1), encoding="utf-8")
-    print(f"PA={r['pa']:.4f} on {r['n']} questions ({a.split}, sample={a.sample}, seed={a.seed}, model={a.model}, N=1)"
+    print(f"PA={r['pa']:.4f} on {r['n']} questions ({a.split}, sample={a.sample}, seed={a.seed}, model={a.model}, N={a.n})"
           f"  total {time.time() - t0:.0f}s")
     for t, v in sorted(r["by_type"].items()):
         print(f"  {t:12s} n={v['n']:4d} correct={v['correct']:4d} wrong={v['wrong']:4d} abstain={v['abstain']:4d}")
