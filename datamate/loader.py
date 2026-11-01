@@ -253,14 +253,19 @@ def schema_summary(b: Business, n_rows: int = 3) -> str:
     return "\n".join(out)
 
 
+def cache_path(path: Path, cache_dir: Path) -> Path:
+    import hashlib
+
+    sig = "|".join(f"{f.name}:{f.stat().st_size}:{f.stat().st_mtime_ns}" for f in sorted(Path(path).iterdir()) if f.is_file())
+    return Path(cache_dir) / f"{Path(path).name}-{hashlib.sha1(sig.encode()).hexdigest()[:12]}.pkl"
+
+
 def load_cached(path: Path, cache_dir: Path) -> Business:
     """load_business with a pickle cache keyed by file names, sizes and mtimes (data is read-only at inference)."""
-    import hashlib
     import pickle
 
     path, cache_dir = Path(path), Path(cache_dir)
-    sig = "|".join(f"{f.name}:{f.stat().st_size}:{f.stat().st_mtime_ns}" for f in sorted(path.iterdir()) if f.is_file())
-    target = cache_dir / f"{path.name}-{hashlib.sha1(sig.encode()).hexdigest()[:12]}.pkl"
+    target = cache_path(path, cache_dir)
     if target.exists():
         with open(target, "rb") as f:
             return pickle.load(f)

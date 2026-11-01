@@ -25,6 +25,7 @@ def answer(tables, periods, as_of):
 - Bản ghi có ngày sau `as_of` coi như chưa xảy ra (trừ trạng thái huỷ/trả của đơn).
 - Ô trống ở các dòng sau của cùng một đơn mang giá trị của dòng đầu đơn (ffill theo mã đơn). Hai dòng giống hệt nhau của cùng một đơn chỉ tính một lần.
 - So sánh tên không phân biệt hoa thường, dấu câu; khớp mã nếu có.
+- Lọc dòng bằng df[mask1 & mask2] (không viết df[mask1] & mask2); không apply/iterrows theo dòng — bảng có thể hàng trăm nghìn dòng.
 - Chỉ dùng pandas, numpy, datetime, re. Không đọc file, không in, không gọi mạng.
 """
 

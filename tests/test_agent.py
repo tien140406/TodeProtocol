@@ -1,0 +1,57 @@
+from datetime import date
+
+from datamate.agent import Context, attempt
+from tests.test_sandbox import shop_pickle  # noqa: F401  (fixture)
+
+BAD = "```python\ndef answer(tables, periods, as_of):\n    return {'type': 'number', 'value': tables['Sai']['Tiền'].sum()}\n```"
+GOOD = "```python\ndef answer(tables, periods, as_of):\n    return {'type': 'number', 'value': tables['SoBanHang']['Tiền'].sum()}\n```"
+
+
+class FakeLLM:
+    def __init__(self, replies):
+        self.replies = list(replies)
+        self.calls = []
+
+    def complete(self, messages, seed, temperature, max_tokens=2048):
+        self.calls.append(messages)
+        return self.replies.pop(0)
+
+
+def ctx(shop_pickle):
+    from datamate.loader import Business
+    import pickle
+    pkl, cal = shop_pickle
+    b = pickle.loads(pkl.read_bytes())
+    return Context(b, pkl, cal, rulebook="RB")
+
+
+def test_repair_after_error(shop_pickle):
+    llm = FakeLLM([BAD, GOOD])
+    c = attempt("tổng tiền", date(2025, 3, 31), ctx(shop_pickle), llm, seed=1, temperature=0.0)
+    assert c.answer == {"type": "number", "answer": 3500}
+    assert c.repairs == 1
+    assert "KeyError" in llm.calls[1][-1]["content"]  # traceback fed back to the model
+
+
+def test_gives_up_after_two_repairs(shop_pickle):
+    llm = FakeLLM([BAD, BAD, BAD])
+    c = attempt("tổng tiền", date(2025, 3, 31), ctx(shop_pickle), llm, seed=1, temperature=0.0)
+    assert c.answer is None and c.repairs == 2 and len(llm.calls) == 3
+
+
+def test_reply_without_code(shop_pickle):
+    llm = FakeLLM(["tôi không biết", "vẫn không biết", GOOD])
+    c = attempt("tổng tiền", date(2025, 3, 31), ctx(shop_pickle), llm, seed=1, temperature=0.0)
+    assert c.answer == {"type": "number", "answer": 3500}
+
+
+def test_timeout_feedback_hints_at_slow_patterns():
+    from datamate.agent import _feedback
+    from datamate.loader import Business
+    msg = _feedback("timeout after 20s", Business("b", "", {}, None, None))
+    assert "df[mask1 & mask2]" in msg
+
+
+def test_contract_shows_filter_idiom():
+    from datamate.prompt import CONTRACT
+    assert "df[mask1 & mask2]" in CONTRACT
