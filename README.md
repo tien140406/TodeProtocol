@@ -7,9 +7,9 @@ abstain theo xác suất đã hiệu chỉnh (leave-one-business-out trên train
 ## Model dùng lúc inference
 | Model | Tham số | Nguồn | Ghi chú |
 |---|---|---|---|
-| Qwen3.5-9B | 9B | https://huggingface.co/Qwen/Qwen3.5-9B | duy nhất, `enable_thinking=False` |
+| Qwen3.5-9B | 9,65B | https://huggingface.co/Qwen/Qwen3.5-9B | duy nhất, `enable_thinking=False` |
 
-Tổng tham số: **9B** (≤ 15B). Không dùng embedding/reranker. Bản cuối có thể đổi sau bake-off; bảng này sẽ cập nhật theo.
+Tổng tham số: **9,65B** (≤ 15B; phát hành 27/02/2026, Apache-2.0). Không dùng embedding/reranker. Bản cuối có thể đổi sau bake-off; bảng này sẽ cập nhật theo.
 
 ## Chạy
 - Dev: `uv sync`, `uv run pytest`, `uv run python scripts/eval_train.py --split data/train --sample 90 --out result/x`
