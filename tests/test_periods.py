@@ -80,3 +80,9 @@ def test_clip_to_data():
     assert P.clip_to_data((date(2024, 1, 1), date(2024, 1, 31)), date(2025, 2, 1), date(2026, 4, 30)) is None
     assert P.clip_to_data((date(2025, 1, 15), date(2025, 2, 10)), date(2025, 2, 1), date(2026, 4, 30)) == (date(2025, 2, 1), date(2025, 2, 10))
     assert P.clip_to_data((date(2025, 3, 1), date(2025, 3, 31)), None, None) == (date(2025, 3, 1), date(2025, 3, 31))
+
+
+def test_load_calendar_header_only(tmp_path):
+    p = tmp_path / "calendar.csv"
+    p.write_text("date,weekday,lunar_day,lunar_month,lunar_year,lunar_leap,holiday\n", encoding="utf-8")
+    assert len(P.load_calendar(p)) == 0

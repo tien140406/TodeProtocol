@@ -60,7 +60,7 @@ def main() -> None:
     def solve(q):
         as_of = date.fromisoformat(q["as_of_date"])
         try:
-            msgs, flags = prepare(q["question"], as_of, ctxs[q["business_id"]])
+            msgs, flags, _ = prepare(q["question"], as_of, ctxs[q["business_id"]])
             c = attempt(q["question"], as_of, ctxs[q["business_id"]], llm, candidate_seed(q["id"], 0), 0.0, msgs)
             sub = c.answer or {"type": "abstain"}
             log = {"id": q["id"], "question": q["question"], "flags": flags, "code": c.code, "raw": c.raw,

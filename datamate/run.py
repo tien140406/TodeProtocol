@@ -1,0 +1,95 @@
+"""Inference pipeline: questions.jsonl -> submission.jsonl + logs/<id>.json.
+
+usage: python -m datamate.run   (env: DATAMATE_DATA=/data, DATAMATE_RESULT=/result, DATAMATE_LLM_URLS, DATAMATE_MODEL,
+                                 DATAMATE_N, DATAMATE_BUDGET_S, DATAMATE_CACHE, DATAMATE_FEWSHOT)
+"""
+import dataclasses
+import hashlib
+import json
+import os
+import threading
+import time
+import traceback
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from datetime import date
+from pathlib import Path
+
+from datamate.agent import Context, attempt, prepare
+from datamate.fewshot import load_bank, select_fewshots
+from datamate.llm import LLM, candidate_seed
+from datamate.loader import cache_path, load_cached
+from datamate.vote import cluster, decide, features
+
+SAMPLE_TEMPERATURE = 0.7
+
+
+def solve(q: dict, ctx: Context, llm, n: int, bank: list[dict]) -> tuple[dict, dict]:
+    t0 = time.time()
+    as_of = date.fromisoformat(q["as_of_date"])
+    ctx = dataclasses.replace(ctx, fewshots=select_fewshots(q["question"], bank))
+    msgs, flags, hits = prepare(q["question"], as_of, ctx)
+    cands = [attempt(q["question"], as_of, ctx, llm, candidate_seed(q["id"], i), 0.0 if i == 0 else SAMPLE_TEMPERATURE, msgs)
+             for i in range(n)]
+    clusters = cluster([c.answer for c in cands])
+    feats = features(clusters, n, [c.repairs for c in cands], hits[0].score if hits else 0.0, flags)
+    final = decide(clusters, flags)
+    log = {"id": q["id"], "final": final, "seconds": round(time.time() - t0, 2), "flags": flags,
+           "prompt_hash": hashlib.sha1(json.dumps(msgs, ensure_ascii=False).encode()).hexdigest()[:16],
+           "features": feats, "clusters": [{"answer": c.answer, "members": c.members} for c in clusters],
+           "candidates": [{"code": c.code, "answer": c.answer, "error": c.error, "repairs": c.repairs,
+                           "seconds": round(c.seconds, 2)} for c in cands]}
+    return final, log
+
+
+def main(data_dir: Path, result_dir: Path, budget_seconds: float, llms: list, n_candidates: int,
+         cache_dir: Path, fewshot_path: Path | None = None, workers_per_llm: int = 2) -> None:
+    data_dir, result_dir = Path(data_dir), Path(result_dir)
+    (result_dir / "logs").mkdir(parents=True, exist_ok=True)
+    with open(data_dir / "questions.jsonl", encoding="utf-8") as f:
+        qs = sorted((json.loads(line) for line in f if line.strip()), key=lambda q: (q["business_id"], q["id"]))
+    rulebook = (data_dir / "rulebook.md").read_text(encoding="utf-8")
+    bank = load_bank(fewshot_path)
+    shops = sorted({q["business_id"] for q in qs})
+    ctxs = {}
+    for b in shops:
+        d = data_dir / "data" / b
+        try:
+            ctxs[b] = Context(load_cached(d, cache_dir), cache_path(d, cache_dir), data_dir / "calendar.csv", rulebook)
+        except Exception:
+            print(f"load failed for {b}:\n{traceback.format_exc()}", flush=True)  # its questions abstain
+    server = {b: llms[i % len(llms)] for i, b in enumerate(shops)}  # fixed shop -> server assignment
+
+    def job(q):
+        try:
+            if q["business_id"] not in ctxs:
+                raise RuntimeError("business failed to load")
+            return solve(q, ctxs[q["business_id"]], server[q["business_id"]], n_candidates, bank)
+        except Exception:
+            return {"type": "abstain"}, {"id": q["id"], "final": {"type": "abstain"}, "error": traceback.format_exc()[-2000:]}
+
+    done, lock = set(), threading.Lock()
+    with open(result_dir / "submission.jsonl", "w", encoding="utf-8") as sub, \
+            ThreadPoolExecutor(workers_per_llm * len(llms)) as ex:
+        futs = {ex.submit(job, q): q for q in qs}
+        for fut in as_completed(futs):
+            q = futs[fut]
+            final, log = fut.result()
+            with lock:
+                sub.write(json.dumps({"id": q["id"], **final}, ensure_ascii=False) + "\n")
+                sub.flush()
+                (result_dir / "logs" / f"{q['id']}.json").write_text(
+                    json.dumps(log, ensure_ascii=False, default=str), encoding="utf-8")
+                done.add(q["id"])
+        for q in qs:  # never leave an id out
+            if q["id"] not in done:
+                sub.write(json.dumps({"id": q["id"], "type": "abstain"}) + "\n")
+
+
+if __name__ == "__main__":
+    env = os.environ.get
+    urls = env("DATAMATE_LLM_URLS", "http://127.0.0.1:8000/v1,http://127.0.0.1:8001/v1").split(",")
+    model = env("DATAMATE_MODEL", "qwen")
+    main(Path(env("DATAMATE_DATA", "/data")), Path(env("DATAMATE_RESULT", "/result")),
+         float(env("DATAMATE_BUDGET_S", str(6 * 3600 - 1800))), [LLM(u, model) for u in urls],
+         int(env("DATAMATE_N", "4")), Path(env("DATAMATE_CACHE", "/tmp/datamate_cache")),
+         Path(env("DATAMATE_FEWSHOT", "fewshot/bank.jsonl")))

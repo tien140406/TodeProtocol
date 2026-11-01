@@ -1,0 +1,39 @@
+import json
+from pathlib import Path
+
+from datamate.run import main
+
+GOOD = "```python\ndef answer(tables, periods, as_of):\n    return {'type': 'number', 'value': tables['so']['Tiền'].sum()}\n```"
+
+
+class FakeLLM:
+    def complete(self, messages, seed, temperature, max_tokens=2048):
+        if "BOOM" in messages[-1]["content"]:
+            raise RuntimeError("server died")
+        return GOOD
+
+
+def make_split(tmp_path: Path) -> Path:
+    s = tmp_path / "split"
+    d = s / "data" / "biz_a"
+    d.mkdir(parents=True)
+    (d / "README.md").write_text("# Dữ liệu biz_a\n- Dữ liệu có đến hết 31/03/2025.\n", encoding="utf-8")
+    (d / "so.csv").write_text("Ngày,Tiền\n01/03/2025,1000\n02/03/2025,2500\n", encoding="utf-8")
+    (s / "rulebook.md").write_text("# Rulebook\n", encoding="utf-8")
+    (s / "calendar.csv").write_text("date,weekday,lunar_day,lunar_month,lunar_year,lunar_leap,holiday\n", encoding="utf-8")
+    qs = [{"id": "q1", "business_id": "biz_a", "question": "tổng tiền", "as_of_date": "2025-03-31"},
+          {"id": "q2", "business_id": "biz_a", "question": "BOOM", "as_of_date": "2025-03-31"},
+          {"id": "q3", "business_id": "biz_a", "question": "tổng tiền tháng này", "as_of_date": "2025-03-31"}]
+    (s / "questions.jsonl").write_text("".join(json.dumps(q, ensure_ascii=False) + "\n" for q in qs), encoding="utf-8")
+    return s
+
+
+def test_run_writes_every_id_and_survives_errors(tmp_path):
+    split, out = make_split(tmp_path), tmp_path / "result"
+    main(split, out, budget_seconds=3600, llms=[FakeLLM()], n_candidates=2, cache_dir=tmp_path / "cache")
+    rows = {r["id"]: r for r in map(json.loads, (out / "submission.jsonl").read_text(encoding="utf-8").splitlines())}
+    assert set(rows) == {"q1", "q2", "q3"}
+    assert rows["q1"] == {"id": "q1", "type": "number", "answer": 3500}
+    assert rows["q2"]["type"] == "abstain"
+    log = json.loads((out / "logs" / "q1.json").read_text(encoding="utf-8"))
+    assert log["id"] == "q1" and log["final"]["answer"] == 3500 and "seconds" in log and len(log["candidates"]) == 2

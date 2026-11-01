@@ -12,8 +12,8 @@ Period = tuple[date, date]
 
 
 def load_calendar(path: Path) -> pd.DataFrame:
-    df = pd.read_csv(path, parse_dates=["date"])
-    df["date"] = df["date"].dt.date
+    df = pd.read_csv(path)
+    df["date"] = pd.to_datetime(df["date"]).dt.date  # explicit: parse_dates leaves an empty column untyped
     df["lunar_leap"] = df["lunar_leap"].astype(str).str.lower().isin(["true", "1"])
     return df
 

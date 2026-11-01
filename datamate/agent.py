@@ -5,7 +5,7 @@ from datetime import date
 from pathlib import Path
 
 from datamate.answer_format import format_answer
-from datamate.linking import link_entities
+from datamate.linking import EntityHit, link_entities
 from datamate.llm import extract_code
 from datamate.loader import Business
 from datamate.prompt import build_messages
@@ -34,11 +34,11 @@ class Candidate:
     raw: object = None
 
 
-def prepare(question: str, as_of: date, ctx: Context) -> tuple[list[dict], list[str]]:
+def prepare(question: str, as_of: date, ctx: Context) -> tuple[list[dict], list[str], list[EntityHit]]:
     b = ctx.business
     flags = unanswerable_flags(question, as_of, b)
-    msgs = build_messages(question, as_of, b, ctx.rulebook, ctx.fewshots, link_entities(question, b), flags)
-    return msgs, flags
+    hits = link_entities(question, b)
+    return build_messages(question, as_of, b, ctx.rulebook, ctx.fewshots, hits, flags), flags, hits
 
 
 def _feedback(error: str, b: Business) -> str:
