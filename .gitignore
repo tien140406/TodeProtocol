@@ -1,0 +1,6 @@
+data/
+weights/
+result/
+*.zip
+.venv/
+__pycache__/
