@@ -158,3 +158,16 @@ def test_imei_stays_text(tmp_path):
     d = make_shop(tmp_path)
     make_xlsx(d / "So.xlsx", {"S": [["Máy", "IMEI"], ["iPhone 15", 356789012345678], ["Nokia", None]]})
     assert load_business(d).tables["So"].df["IMEI"].iloc[0] == "356789012345678"
+
+
+def test_load_cached_reuses_pickle(tmp_path):
+    from datamate.loader import load_cached
+    d = make_shop(tmp_path)
+    make_xlsx(d / "So.xlsx", {"S": [["Ngày", "Tiền"], ["05/03/2025", 1]]})
+    cache = tmp_path / "cache"
+    b1 = load_cached(d, cache)
+    assert len(list(cache.glob("*.pkl"))) == 1
+    (d / "So.xlsx").unlink()  # a second call must not touch the source files' contents
+    make_xlsx(d / "So.xlsx", {"S": [["Ngày", "Tiền"], ["05/03/2025", 1]]})
+    b2 = load_cached(d, cache)
+    assert b2.tables["So"].df.equals(b1.tables["So"].df)

@@ -251,3 +251,23 @@ def schema_summary(b: Business, n_rows: int = 3) -> str:
         out.append(df.drop(columns="_source").head(n_rows).to_string(index=False, max_colwidth=40))
         out.append("")
     return "\n".join(out)
+
+
+def load_cached(path: Path, cache_dir: Path) -> Business:
+    """load_business with a pickle cache keyed by file names, sizes and mtimes (data is read-only at inference)."""
+    import hashlib
+    import pickle
+
+    path, cache_dir = Path(path), Path(cache_dir)
+    sig = "|".join(f"{f.name}:{f.stat().st_size}:{f.stat().st_mtime_ns}" for f in sorted(path.iterdir()) if f.is_file())
+    target = cache_dir / f"{path.name}-{hashlib.sha1(sig.encode()).hexdigest()[:12]}.pkl"
+    if target.exists():
+        with open(target, "rb") as f:
+            return pickle.load(f)
+    b = load_business(path)
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    tmp = target.with_suffix(".tmp")
+    with open(tmp, "wb") as f:
+        pickle.dump(b, f)
+    tmp.replace(target)  # atomic: a crash never leaves a half-written cache
+    return b
