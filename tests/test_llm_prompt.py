@@ -1,0 +1,40 @@
+import subprocess
+import sys
+from datetime import date
+
+import pandas as pd
+
+from datamate.linking import EntityHit
+from datamate.llm import candidate_seed, extract_code
+from datamate.prompt import build_messages
+from tests.test_linking import shop
+
+
+def test_seed_stable_across_processes():
+    cmd = [sys.executable, "-c", "from datamate.llm import candidate_seed; print(candidate_seed('q_x', 3))"]
+    a = subprocess.run(cmd, capture_output=True, text=True, check=True).stdout
+    b = subprocess.run(cmd, capture_output=True, text=True, check=True).stdout
+    assert a == b == f"{candidate_seed('q_x', 3)}\n"
+    assert candidate_seed("q_x", 3) != candidate_seed("q_x", 4)
+
+
+def test_extract_code_from_fenced_reply():
+    reply = "Giải thích...\n```python\ndef answer(tables, periods, as_of):\n    return 1\n```\nxong"
+    assert extract_code(reply).startswith("def answer(")
+    assert extract_code("def answer(tables, periods, as_of):\n    return 1") .startswith("def answer(")
+    assert extract_code("không có code") is None
+
+
+def test_build_messages_layout():
+    b = shop({"SoBanHang": pd.DataFrame({"Hàng": ["Trà chanh (M)"], "Tiền": [1000]})}, readme="# Dữ liệu biz_x\nREADME-MARK")
+    msgs = build_messages("doanh thu trà chanh tháng này", date(2026, 7, 9), b, "RULEBOOK-MARK",
+                          fewshots=[{"question": "FS-Q", "code": "FS-CODE"}],
+                          hits=[EntityHit("SoBanHang", "Hàng", "Trà chanh (M)", 100)], flags=["missing:stock"])
+    assert msgs[0]["role"] == "system" and "RULEBOOK-MARK" in msgs[0]["content"]
+    assert "def answer(tables, periods, as_of)" in msgs[0]["content"]
+    user = msgs[-1]["content"]
+    for part in ["README-MARK", "SoBanHang", "Trà chanh (M)", "2026-07-09", "doanh thu trà chanh tháng này", "FS-CODE", "missing:stock"]:
+        assert part in user
+    # the system prompt must not depend on the question (prefix caching)
+    msgs2 = build_messages("câu khác", date(2025, 1, 1), b, "RULEBOOK-MARK", [], [], [])
+    assert msgs2[0] == msgs[0]

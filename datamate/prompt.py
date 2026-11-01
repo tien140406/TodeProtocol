@@ -1,0 +1,49 @@
+"""Prompt construction. The system message depends only on the rulebook, so vLLM prefix caching reuses it."""
+from datetime import date
+
+from datamate.linking import EntityHit
+from datamate.loader import Business, schema_summary
+
+CONTRACT = """# Cách trả lời
+Viết đúng MỘT khối ```python chứa hàm:
+
+def answer(tables, periods, as_of):
+    ...
+    return {"type": <type>, "value": <giá trị>}
+
+- `tables`: dict tên bảng -> pandas DataFrame đã làm sạch (cột ngày là datetime64, cột tiền/số là số). Dùng đúng tên bảng, tên cột như mô tả.
+- `as_of`: datetime.date, là "hôm nay" của câu hỏi.
+- `periods`: hàm thời gian theo rulebook, mỗi hàm trả (start, end) kiểu date, gồm cả hai đầu:
+  day(d), yesterday(as_of), last_n_days(as_of, n), this_week(as_of), last_week(as_of), month(y, m), this_month(as_of),
+  prev_month_same_days(as_of), month_no_year(m, as_of) -> năm, quarter(y, q), quarter_no_year(q, as_of) -> năm, ytd(as_of),
+  tet(lunar_year), before_tet(lunar_year), shift_year((start, end)), clip_to_data((start, end), data_start, data_end).
+- `type` là một trong: number, percent, string, date, boolean, list, table, unanswerable.
+  - number: số; tiền là số nguyên VND. percent: SỐ PHẦN TRĂM (12,4% -> 12.4, không phải 0.124).
+  - string: tên lấy nguyên văn từ dữ liệu. date: "YYYY-MM-DD", câu hỏi theo tháng thì "YYYY-MM".
+  - list: list Python theo đúng thứ tự câu hỏi/rulebook. table: DataFrame, cột đầu là tên đối tượng, các cột sau theo thứ tự câu hỏi.
+  - unanswerable: {"type": "unanswerable", "value": "<lý do>"} khi dữ liệu không ghi loại thông tin cần, hoặc kỳ hỏi nằm hoàn toàn ngoài khoảng ngày có dữ liệu.
+- Bản ghi có ngày sau `as_of` coi như chưa xảy ra (trừ trạng thái huỷ/trả của đơn).
+- Ô trống ở các dòng sau của cùng một đơn mang giá trị của dòng đầu đơn (ffill theo mã đơn). Hai dòng giống hệt nhau của cùng một đơn chỉ tính một lần.
+- So sánh tên không phân biệt hoa thường, dấu câu; khớp mã nếu có.
+- Chỉ dùng pandas, numpy, datetime, re. Không đọc file, không in, không gọi mạng.
+"""
+
+
+def system_prompt(rulebook: str) -> str:
+    return ("Bạn là trợ lý phân tích dữ liệu bán hàng cho tiểu thương Việt Nam. Bạn trả lời câu hỏi bằng cách viết code pandas "
+            "tính đúng theo rulebook dưới đây.\n\n" + rulebook.strip() + "\n\n" + CONTRACT)
+
+
+def build_messages(question: str, as_of: date, b: Business, rulebook: str, fewshots: list[dict],
+                   hits: list[EntityHit], flags: list[str]) -> list[dict]:
+    parts = [f"# README của shop\n{b.readme.strip()}",
+             f"# Các bảng (đã làm sạch)\nDữ liệu từ {b.data_start} đến {b.data_end}.\n{schema_summary(b)}"]
+    if hits:
+        parts.append("# Tên trong dữ liệu khớp với câu hỏi\n" + "\n".join(
+            f"- `{h.value}` (bảng `{h.table}`, cột `{h.column}`, điểm {h.score:.0f})" for h in hits))
+    if flags:
+        parts.append("# Cảnh báo từ luật\n" + ", ".join(flags))
+    for fs in fewshots:
+        parts.append(f"# Ví dụ (shop khác)\nCâu hỏi: {fs['question']}\n```python\n{fs['code']}\n```")
+    parts.append(f"# Câu hỏi\nHôm nay (as_of): {as_of.isoformat()}\n{question}")
+    return [{"role": "system", "content": system_prompt(rulebook)}, {"role": "user", "content": "\n\n".join(parts)}]

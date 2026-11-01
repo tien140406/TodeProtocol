@@ -1,0 +1,60 @@
+import pickle
+from datetime import date
+
+import pandas as pd
+import pytest
+
+from datamate.loader import Business, Table
+from datamate.sandbox import run_candidate
+
+CAL = "date,weekday,lunar_day,lunar_month,lunar_year,lunar_leap,holiday\n2025-01-22,3,23,12,2024,false,\n2025-02-07,5,10,1,2025,false,\n"
+
+
+@pytest.fixture
+def shop_pickle(tmp_path):
+    df = pd.DataFrame({"Ngày": pd.to_datetime(["2025-03-01", "2025-03-02"]), "Tiền": [1000, 2500], "_source": "f"})
+    b = Business("biz_x", "", {"SoBanHang": Table("SoBanHang", df, ["Ngày", "Tiền"])}, date(2025, 3, 31), date(2025, 3, 1))
+    p = tmp_path / "b.pkl"
+    p.write_bytes(pickle.dumps(b))
+    cal = tmp_path / "calendar.csv"
+    cal.write_text(CAL, encoding="utf-8")
+    return p, cal
+
+
+def test_correct_code_returns_value(shop_pickle):
+    code = """
+def answer(tables, periods, as_of):
+    df = tables["SoBanHang"]
+    s, e = periods.this_month(as_of)
+    m = (df["Ngày"].dt.date >= s) & (df["Ngày"].dt.date <= e)
+    return {"type": "number", "value": df.loc[m, "Tiền"].sum()}
+"""
+    r = run_candidate(code, *shop_pickle, date(2025, 3, 31))
+    assert r.ok and r.type == "number" and r.value == 3500
+
+
+def test_tet_is_bound_to_calendar(shop_pickle):
+    code = "def answer(tables, periods, as_of):\n    return {'type': 'date', 'value': str(periods.tet(2025)[0])}\n"
+    r = run_candidate(code, *shop_pickle, date(2025, 3, 31))
+    assert r.ok and r.value == "2025-01-22"
+
+
+def test_exception_returns_traceback(shop_pickle):
+    r = run_candidate("def answer(tables, periods, as_of):\n    return tables['nope']\n", *shop_pickle, date(2025, 3, 31))
+    assert not r.ok and "KeyError" in r.error
+
+
+def test_timeout(shop_pickle):
+    r = run_candidate("def answer(tables, periods, as_of):\n    while True: pass\n", *shop_pickle, date(2025, 3, 31), timeout=3)
+    assert not r.ok and "timeout" in r.error and r.seconds < 10
+
+
+def test_missing_answer_function(shop_pickle):
+    r = run_candidate("x = 1\n", *shop_pickle, date(2025, 3, 31))
+    assert not r.ok and "answer" in r.error
+
+
+def test_dataframe_value_is_serialized(shop_pickle):
+    code = "def answer(tables, periods, as_of):\n    return {'type': 'table', 'value': tables['SoBanHang'][['Tiền']]}\n"
+    r = run_candidate(code, *shop_pickle, date(2025, 3, 31))
+    assert r.ok and r.value == {"columns": ["Tiền"], "rows": [[1000], [2500]]}
