@@ -1,5 +1,7 @@
 # Handoff cho session code – DataMate (Zalo AI Challenge 2026, team TodeProtocol)
 
+> **Kiến trúc đã điều chỉnh:** xem mục "Điều chỉnh so với spec" trong `docs/superpowers/plans/2026-11-01-datamate-agent.md`; mục đó thắng khi mâu thuẫn với file này (bỏ canonical schema, bỏ `weighted_avg_cost`, loader tất định trước, bỏ LoRA). Dữ liệu ở `data/train/`, `data/public_test/` (gitignored).
+
 Dán file này vào đầu session code (hoặc lưu thành `CLAUDE.md` trong repo).
 
 ## Mục tiêu

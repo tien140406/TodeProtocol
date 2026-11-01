@@ -50,6 +50,19 @@
 4. **Hết giờ**: watchdog giảm N rồi abstain phần còn lại, submission luôn đủ id. → test trong Task 9.
 5. **Đáp án đúng giá trị sai format** (percent dạng 0.124, tiền là float, list một phần tử trả string). → test trong Task 1 và Task 7.
 
+## Skill dùng cho từng task
+
+| Task | Skill |
+|---|---|
+| Mọi task | `superpowers:test-driven-development`, `superpowers:verification-before-completion`, `python-testing-patterns` |
+| 2, 3 | `pandas-pro`, `anthropic-skills:xlsx` (khi một file Excel parse lỗi) |
+| 6 | `huggingface-skills:huggingface-local-models` (llama.cpp trên laptop) |
+| 6–8 | `superpowers:systematic-debugging` (phân tích câu sai), `llm-evaluation` |
+| 8 | `huggingface-skills:hf-mem` (VRAM theo model/precision), `autoresearch-ai-plugin:autoresearch-ml` (vòng tinh chỉnh prompt/N/τ theo PA) |
+| 10 | `huggingface-skills:hf-cli` (tải weights), `docker-skills:docker-build-strategies` |
+
+Không thiếu skill nào đáng cài thêm: tìm `vllm`, `text to sql`, `docker gpu` chỉ ra skill cho Azure/Jetson/Redshift, không khớp.
+
 ## File Structure
 
 ```
@@ -86,7 +99,7 @@ scripts/
 **Files:** Create `pyproject.toml`, `.gitignore`, `datamate/__init__.py`, `tests/__init__.py`
 
 - [ ] `uv init --package --python 3.12`; deps: `pandas openpyxl duckdb rapidfuzz openai`; dev: `pytest`.
-- [ ] `.gitignore`: `data/ weights/ result/ *.zip *.sqlite *.xlsx *.csv .venv/` (dữ liệu thi không bao giờ nằm trong repo).
+- [ ] `.gitignore` đã có (`data/ weights/ result/ *.zip .venv/ __pycache__/`); thêm `fewshot/*.pkl calibrator.pkl` nếu cần. Dữ liệu thi nằm ở `data/` nhưng không bao giờ được commit.
 - [ ] Run `uv run pytest` → "no tests ran", exit 5.
 - [ ] **Người**: đọc mục Submission Guidance + hướng dẫn Docker của BTC, ghi base image bắt buộc và cách gọi `predict.sh` vào `docs/submission.md`.
 - [ ] Commit `chore: init project`.
@@ -139,7 +152,7 @@ def test_gold_scores_100(train_split):  # fixture: skip nếu không có DATAMAT
 **Files:** Create `datamate/cleaners.py`, `tests/test_cleaners.py`
 
 **Interfaces:**
-- Produces: `parse_number(x) -> float | None`; `parse_date(x, default_year: int | None = None) -> datetime.date | None`; `parse_datetime(x) -> datetime.datetime | None`; `strip_accents(s) -> str`; `norm_key(s) -> str` (NFC, lowercase, bỏ dấu, gộp khoảng trắng).
+- Produces: `parse_number(x) -> float | None`; `parse_date(x, default_year: int | None = None, allow_serial: bool = False) -> datetime.date | None` (số serial Excel chỉ nhận khi `allow_serial=True`); `parse_datetime(x) -> datetime.datetime | None`; `strip_accents(s) -> str`; `norm_key(s) -> str` (NFC, lowercase, bỏ dấu, gộp khoảng trắng).
 
 - [ ] **Test:**
 ```python
@@ -149,10 +162,13 @@ def test_gold_scores_100(train_split):  # fixture: skip nếu không có DATAMAT
     ("1 cây", 1), ("18.6", 18.6), ("", None), (None, None), ("abc", None)])
 def test_parse_number(raw, exp): assert parse_number(raw) == exp
 @pytest.mark.parametrize("raw,exp", [
-    ("01/02/2025", date(2025,2,1)), (46054, date(2026,2,1)),
+    ("01/02/2025", date(2025,2,1)),
     (datetime(2026,2,1,8,47), date(2026,2,1)), ("1 thg 7 2025", date(2025,7,1)),
     ("2025-07-01", date(2025,7,1))])
 def test_parse_date(raw, exp): assert parse_date(raw) == exp
+def test_serial_only_when_allowed():
+    assert parse_date(46054) is None
+    assert parse_date(46054, allow_serial=True) == date(2026,2,1)
 def test_parse_date_no_year(): assert parse_date("05/03", default_year=2025) == date(2025,3,5)
 def test_norm_key(): assert norm_key("  Nước Tinh  Khiết ") == "nuoc tinh khiet"
 ```
@@ -179,6 +195,7 @@ class Business:
     readme: str
     tables: dict[str, Table]
     data_end: date | None   # từ dòng "Dữ liệu có đến hết dd/mm/yyyy" trong README
+    data_start: date | None # ngày nhỏ nhất của cột ngày trong bảng có cột ngày và nhiều dòng nhất (sổ bán); không lấy mọi bảng vì cột ngày sinh/ngày đăng ký khách kéo về quá sớm
 def load_business(path: Path) -> Business
 def schema_summary(b: Business, n_rows: int = 3) -> str   # text cho prompt: tên bảng, cột, dtype, min/max ngày, vài giá trị mẫu
 ```
@@ -196,9 +213,14 @@ def test_monthly_files_concat(tmp_path):    # BanHang_T1_2025.xlsx + BanHang_T2_
 def test_date_without_year_uses_sheet_year(tmp_path):  # sheet "T7-2025", ô "05/07"
 def test_sqlite_tables(tmp_path):            # mỗi bảng sqlite -> Table
 def test_data_end_from_readme(tmp_path):     # "- Dữ liệu có đến hết 31/08/2026." -> date(2026,8,31)
+def test_data_start_from_largest_dated_table(tmp_path):
+    # SoBanHang (3 dòng): 05/03/2025..01/04/2025 ; KhachHang (1 dòng): "Ngày sinh" 01/01/1990 -> b.data_start == date(2025,3,5)
+def test_int_price_column_stays_numeric(tmp_path):
+    # cột "Giá lẻ" = [25000, 45000, 55000] (int, nằm trong dải serial Excel) -> dtype số, không phải ngày
+    assert pd.api.types.is_numeric_dtype(b.tables["SoBanHang"].df["Giá lẻ"])
 ```
 - [ ] Run → FAIL.
-- [ ] Implement. Header = dòng trong 20 dòng đầu có nhiều ô chuỗi không rỗng nhất mà các tên cột khớp tên cột trong README (ưu tiên) ; bỏ dòng dữ liệu có ô đầu bắt đầu bằng `Cộng|Tổng|Ghi chú` hoặc toàn rỗng; cột ép sang số/ngày nếu ≥ 90% giá trị không rỗng parse được, còn lại giữ chuỗi. Gộp các sheet/file có cùng tập cột (tên file bỏ hậu tố `_\d+`, `_T\d+_\d{4}`, `_Thang\d+_\d{4}`, `_\d{4}`). **Không** forward-fill ô trống theo nhóm ở loader — để prompt nhắc luật §8 (cột nào là cấp đơn khác nhau theo shop).
+- [ ] Implement. Header = dòng trong 20 dòng đầu có nhiều ô chuỗi không rỗng nhất mà các tên cột khớp tên cột trong README (ưu tiên) ; bỏ dòng dữ liệu có ô đầu bắt đầu bằng `Cộng|Tổng|Ghi chú` hoặc toàn rỗng; ép kiểu theo thứ tự: (a) cột có tên hoặc mô tả README chứa `ngày|date|giờ|thời gian|hạn` → ngày (`allow_serial=True`) nếu ≥ 90% parse được; (b) cột khác → số nếu ≥ 90% parse được; (c) còn lại giữ chuỗi. Không bao giờ thử ngày cho cột không qua (a). Gộp các sheet/file có cùng tập cột (tên file bỏ hậu tố `_\d+`, `_T\d+_\d{4}`, `_Thang\d+_\d{4}`, `_\d{4}`). **Không** forward-fill ô trống theo nhóm ở loader — để prompt nhắc luật §8 (cột nào là cấp đơn khác nhau theo shop).
 - [ ] Run → PASS.
 - [ ] `scripts/scan_split.py SPLIT_DIR`: tải mọi shop, in mỗi bảng: số dòng, cột, % ô parse lỗi theo cột, min/max ngày. Run trên train và public_test → **0 exception**, mọi cột ngày có min/max hợp lý (2023–2027). Cột nào lỗi > 10% thì thêm case vào Task 2 và sửa.
 - [ ] Chỉ khi heuristic fail ở shop nào: thêm fallback LLM sinh `{"header_row", "skip_rows", "dtypes"}` (spec bước 1), cache theo hash file. Nếu scan sạch thì **không** làm.
@@ -242,11 +264,13 @@ def test_clip_outside(): assert clip_to_data((date(2024,1,1),date(2024,1,31)), d
 **Files:** Create `datamate/llm.py`, `datamate/prompt.py`, `datamate/sandbox.py`, `datamate/answer_format.py`, tests tương ứng.
 
 **Interfaces:**
-- `LLM(base_url: str, model: str).generate(messages, n: int, seed: int, temperature: float) -> list[str]` (OpenAI-compatible; ứng viên 0 `temperature=0`, còn lại `0.7`, seed = `hash32(f"{qid}:{i}")`).
+- `candidate_seed(qid: str, i: int) -> int` trong `datamate/llm.py`.
+- `LLM(base_url: str, model: str).generate(messages, n: int, seed: int, temperature: float) -> list[str]` (OpenAI-compatible; ứng viên 0 `temperature=0`, còn lại `0.7`, seed = `zlib.crc32(f"{qid}:{i}".encode())` — không dùng `hash()` vì bị ngẫu nhiên hoá theo process).
 - `build_messages(question, as_of, b: Business, rulebook: str, fewshots: list[dict], hits, flags) -> list[dict]`. System prompt cố định thứ tự: vai trò → rulebook nguyên văn → hợp đồng code. User: README + `schema_summary` + hits + flags + few-shot + câu hỏi. Hợp đồng: viết `def answer(tables, periods, as_of) -> dict` trả `{"type": ..., "value": ...}`; `tables` là `dict[str, DataFrame]`; được phép trả `{"type":"unanswerable","reason":...}`.
 - `run_candidate(code: str, business_dir: Path, as_of: date, timeout=20) -> SandboxResult(ok, value, type, error, seconds)`. Subprocess `python -I` chạy runner nạp bảng từ cache pickle của `load_business` (tạo một lần mỗi shop), không có biến môi trường mạng; lỗi trả traceback cắt 2000 ký tự.
 - `format_answer(type: str, value) -> dict | None`: ép về format chấm (number: tiền → `int(round)` nửa lên; percent `round(x, 2)`; date ISO; list luôn là list; table `{"columns","rows"}` ô số là number). Trả `None` nếu không hợp lệ (NaN, rỗng, percent |x| > 10000, date ngoài 2000–2100).
 
+- [ ] Test `test_seed_stable_across_processes`: chạy `candidate_seed("q_x", 3)` trong 2 subprocess `python -I` → cùng giá trị.
 - [ ] Tests: `format_answer("percent", -10.6899) == {"type":"percent","answer":-10.69}`; `format_answer("list","Cà phê sữa") == {"type":"list","answer":["Cà phê sữa"]}`; `format_answer("number", float("nan")) is None`; sandbox: code `while True: pass` → `ok=False, error contains "timeout"` trong ≤ 25 s; code ném lỗi → traceback; code đúng → value.
 - [ ] Vòng sửa lỗi: lỗi thực thi → gửi lại traceback + danh sách cột, tối đa 2 vòng.
 - [ ] Server dev trên laptop: llama.cpp `llama-server` với Qwen3.5-4B (hoặc 9B Q4) GGUF, `--parallel 4`, bật `enable_thinking=False` qua chat template.
@@ -268,7 +292,8 @@ def test_clip_outside(): assert clip_to_data((date(2024,1,1),date(2024,1,31)), d
 
 **Files:** Create `datamate/calibrate.py`, `docs/bakeoff.md`, `tests/test_calibrate.py`
 
-- [ ] vLLM bản hỗ trợ SM120 (ghim tag), so **Qwen3.5-9B / Qwen3-14B / Gemma 4 12B** ở BF16 và FP8: PA greedy N=1 trên toàn bộ train (3000 câu), giây/câu ở N=8 với `max_num_seqs` cố định. Ghi bảng vào `docs/bakeoff.md`.
+- [ ] vLLM bản hỗ trợ SM120 (ghim tag), so **Qwen3.5-9B / Qwen3-14B / Gemma 4 12B** ở BF16 và FP8: PA greedy N=1 trên **600 câu train cố định** (phân tầng 20 câu/shop, seed 0; 6 lần chạy × 3000 câu không vừa 2 ngày), giây/câu ở N=8 với `max_num_seqs` cố định. Ghi bảng vào `docs/bakeoff.md`.
+- [ ] Chạy model đã chọn ở N cuối cùng trên **đủ 3000 câu train** (đầu vào cho calibrate).
 - [ ] Ước lượng ngân sách: private ~1000–2000 câu, 2 GPU, 6 giờ → chọn N lớn nhất sao cho tổng thời gian ước tính ≤ 4,5 giờ (dư 25%).
 - [ ] `calibrate.py`: `fit(features, correct, groups) -> Calibrator` (LogisticRegression + IsotonicRegression, leave-one-business-out 30 fold); `choose_tau(p, correct) -> float` tối đa PA trên dự đoán out-of-fold. Lưu `calibrator.pkl` (cần thêm dep `scikit-learn`). Test: dữ liệu giả tách được → τ trong (0,1), PA out-of-fold ≥ PA "trả lời hết".
 - [ ] Quyết định unanswerable: chỉ khi flag luật bật **và** không cụm nào hợp lệ, hoặc đa số ứng viên tự trả `unanswerable` **và** có flag; một tín hiệu → abstain.
@@ -289,7 +314,7 @@ def test_clip_outside(): assert clip_to_data((date(2024,1,1),date(2024,1,31)), d
 - [ ] Base image theo `docs/submission.md` (Task 0); weights copy vào image; `HF_HUB_OFFLINE=1`, `TRANSFORMERS_OFFLINE=1`.
 - [ ] `predict.sh`: khởi 2 server vLLM (`CUDA_VISIBLE_DEVICES=0` và `1`, cổng 8000/8001, không TP), chờ healthcheck, chạy `python -m datamate.run` chia câu theo shop cho 2 server (phân chia tất định), ghi `/result`.
 - [ ] Chạy `docker run --network none -v public_test:/data:ro -v out:/result` trên máy thuê 2×5090: hoàn tất, bấm giờ toàn bộ public test, ước lượng cho private.
-- [ ] Chạy lại lần 2 trên **train** (có đáp án): |PA1 − PA2| ≤ 0,01 (chặt hơn ngưỡng 0,03 để dư). Nếu lệch: cố định `max_num_seqs`, tắt chunked prefill/prefix caching nondeterministic, xử lý tuần tự trong mỗi server.
+- [ ] Chạy lại lần 2 trên **train** (có đáp án): |PA1 − PA2| ≤ 0,01 (chặt hơn ngưỡng 0,03 để dư). Nếu lệch, thử theo thứ tự và chạy lại sau mỗi bước: (1) cố định `max_num_seqs` và thứ tự gửi request; (2) tắt chunked prefill; (3) chỉ khi vẫn lệch mới tắt prefix caching — khi đó **đo lại thời gian** toàn bộ vì rulebook ~10k token sẽ bị tính lại cho mọi ứng viên, giảm N nếu vượt 4,5 giờ.
 - [ ] Tag 2 bản: `safe` (N=2, τ cao) và `main`. Đóng băng 14/11. Nộp trước 16/11 23:59.
 
 ## Lịch (15 ngày)
