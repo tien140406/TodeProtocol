@@ -38,3 +38,14 @@ def test_build_messages_layout():
     # the system prompt must not depend on the question (prefix caching)
     msgs2 = build_messages("câu khác", date(2025, 1, 1), b, "RULEBOOK-MARK", [], [], [])
     assert msgs2[0] == msgs[0]
+
+
+def test_prompt_carries_normalized_question():
+    b = shop({"So": pd.DataFrame({"Hàng": ["a", "b", "c"]})})
+    user = build_messages("Cho tôi biết dthu hqua.", date(2026, 7, 9), b, "RB", [], [], [])[-1]["content"]
+    assert "Cho tôi biết dthu hqua." in user and "doanh thu hôm qua" in user
+
+
+def test_contract_warns_about_datetime_vs_date():
+    from datamate.prompt import CONTRACT
+    assert ".dt.date" in CONTRACT

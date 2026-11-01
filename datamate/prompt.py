@@ -1,7 +1,7 @@
 """Prompt construction. The system message depends only on the rulebook, so vLLM prefix caching reuses it."""
 from datetime import date
 
-from datamate.linking import EntityHit
+from datamate.linking import EntityHit, normalize_question
 from datamate.loader import Business, schema_summary
 
 CONTRACT = """# Cách trả lời
@@ -25,6 +25,7 @@ def answer(tables, periods, as_of):
 - Bản ghi có ngày sau `as_of` coi như chưa xảy ra (trừ trạng thái huỷ/trả của đơn).
 - Ô trống ở các dòng sau của cùng một đơn mang giá trị của dòng đầu đơn (ffill theo mã đơn). Hai dòng giống hệt nhau của cùng một đơn chỉ tính một lần.
 - So sánh tên không phân biệt hoa thường, dấu câu; khớp mã nếu có.
+- Cột ngày là datetime64: so với `date` thì dùng df[c].dt.date (ví dụ df[c].dt.date == as_of, (df[c].dt.date >= s) & (df[c].dt.date <= e)); không so trực tiếp df[c] == as_of.
 - Lọc dòng bằng df[mask1 & mask2] (không viết df[mask1] & mask2); không apply/iterrows theo dòng — bảng có thể hàng trăm nghìn dòng.
 - Chỉ dùng pandas, numpy, datetime, re. Không đọc file, không in, không gọi mạng.
 """
@@ -46,5 +47,7 @@ def build_messages(question: str, as_of: date, b: Business, rulebook: str, fewsh
         parts.append("# Cảnh báo từ luật\n" + ", ".join(flags))
     for fs in fewshots:
         parts.append(f"# Ví dụ (shop khác)\nCâu hỏi: {fs['question']}\n```python\n{fs['code']}\n```")
-    parts.append(f"# Câu hỏi\nHôm nay (as_of): {as_of.isoformat()}\n{question}")
+    norm = normalize_question(question)
+    hint = f"\n(đọc là: {norm})" if norm != question.lower().strip() else ""
+    parts.append(f"# Câu hỏi\nHôm nay (as_of): {as_of.isoformat()}\n{question}{hint}")
     return [{"role": "system", "content": system_prompt(rulebook)}, {"role": "user", "content": "\n\n".join(parts)}]
