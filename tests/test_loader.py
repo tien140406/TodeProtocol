@@ -184,3 +184,12 @@ def test_load_all_parallel_isolates_failures(tmp_path):
     assert isinstance(res["shop_x"], Business) and res["shop_x"].tables["So"].df["Tiền"].tolist() == [1]
     assert isinstance(res["shop_bad"], Exception)
     assert load_all([good], tmp_path / "cache", workers=1)["shop_x"].tables["So"].df.equals(res["shop_x"].tables["So"].df)
+
+
+def test_schema_summary_lists_every_value_of_small_columns(tmp_path):
+    d = make_shop(tmp_path)
+    statuses = ["đã xong"] * 50 + ["khách hủy"] * 5 + ["trả hàng"] * 3 + ["Đổi trả", "đang giao", "chờ", "lỗi"]
+    make_xlsx(d / "So.xlsx", {"S": [["Trạng thái", "Tiền"]] + [[s, 1] for s in statuses]})
+    s = schema_summary(load_business(d))
+    for v in ["đã xong", "khách hủy", "trả hàng", "Đổi trả", "đang giao", "chờ", "lỗi"]:
+        assert v in s

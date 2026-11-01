@@ -54,6 +54,8 @@ def features(clusters: list[Cluster], n_total: int, n_repairs: list[int], hit_sc
 
 def decide(clusters: list[Cluster], flags: list[str], p: float | None = None, tau: float = 0.0) -> dict:
     """unanswerable needs both a rule flag and the candidates agreeing (or none valid); one signal alone abstains."""
+    if "period_outside_data" in flags:  # rulebook §7 verbatim; 15/15 precise on train
+        return {"type": "unanswerable", "reason": "kỳ hỏi nằm ngoài khoảng ngày có dữ liệu"}
     top = clusters[0] if clusters else None
     if top is None:
         return {"type": "unanswerable", "reason": ", ".join(flags)} if flags else {"type": "abstain"}

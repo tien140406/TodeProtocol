@@ -23,6 +23,8 @@ def answer(tables, periods, as_of):
   - list: list Python theo đúng thứ tự câu hỏi/rulebook. table: DataFrame, cột đầu là tên đối tượng, các cột sau theo thứ tự câu hỏi.
   - unanswerable: {"type": "unanswerable", "value": "<lý do>"} khi dữ liệu không ghi loại thông tin cần, hoặc kỳ hỏi nằm hoàn toàn ngoài khoảng ngày có dữ liệu.
 - Bản ghi có ngày sau `as_of` coi như chưa xảy ra (trừ trạng thái huỷ/trả của đơn).
+- Đơn tính doanh thu: bỏ cả đơn nếu có bất kỳ dòng nào của đơn mang trạng thái huỷ hoặc trả/đổi trả (kể cả trả một phần): tìm các mã đơn đó trước, rồi loại mọi dòng của chúng (không chỉ loại riêng dòng trả). Đối chiếu đủ các giá trị trạng thái liệt kê trong bảng.
+- Khách lẻ (vãng lai, "kl", "khách lẻ", để trống) không phải là một khách: không xếp hạng, không đếm khi hỏi về khách.
 - Ô trống ở các dòng sau của cùng một đơn mang giá trị của dòng đầu đơn (ffill theo mã đơn). Hai dòng giống hệt nhau của cùng một đơn chỉ tính một lần.
 - So sánh tên không phân biệt hoa thường, dấu câu; khớp mã nếu có.
 - Cột ngày là datetime64: so với `date` thì dùng df[c].dt.date (ví dụ df[c].dt.date == as_of, (df[c].dt.date >= s) & (df[c].dt.date <= e)); không so trực tiếp df[c] == as_of.

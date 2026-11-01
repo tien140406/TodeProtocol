@@ -43,3 +43,9 @@ def test_select_fewshots_excludes_same_business():
     got = select_fewshots("doanh thu tháng này", bank, k=2, exclude_business="a")
     assert [g["code"] for g in got] == ["B", "C"]
     assert select_fewshots("x", [], k=3) == []
+
+
+def test_period_outside_data_overrides_candidates():
+    num = cluster([{"type": "number", "answer": 0}])
+    assert decide(num, flags=["period_outside_data"])["type"] == "unanswerable"
+    assert decide(num, flags=["missing:stock"]) == {"type": "number", "answer": 0}  # weaker flags do not override

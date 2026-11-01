@@ -60,3 +60,8 @@ def test_prompt_shows_expected_type():
     b = shop({"So": pd.DataFrame({"Hàng": ["a", "b", "c"]})})
     user = build_messages("q", date(2026, 7, 9), b, "RB", [], [], [], expected_type="percent")[-1]["content"]
     assert "Kiểu đáp án dự kiến: percent" in user
+
+
+def test_contract_states_whole_order_exclusion_and_walk_in_customers():
+    from datamate.prompt import CONTRACT
+    assert "cả đơn" in CONTRACT and "khách lẻ" in CONTRACT.lower()

@@ -13,6 +13,7 @@ from datamate.cleaners import norm_key, parse_date, parse_number
 
 HEADER_SCAN_ROWS = 20
 TYPE_THRESHOLD = 0.9
+ALL_VALUES_MAX = 30
 _DATE_NAME = re.compile(r"ngay|date|gio|thoi gian|han dung|han su dung|time")
 _KEEP_STR_NAME = re.compile(r"^ma\b|^ma[ _]|phone|sdt|dien thoai|vach|barcode|bien so|so lo|^so (phieu|ct|chung tu|hd)|imei|serial|so seri")
 _FOOTER = re.compile(r"^(cong|tong|ghi chu)\b")
@@ -244,8 +245,11 @@ def schema_summary(b: Business, n_rows: int = 3) -> str:
             elif pd.api.types.is_numeric_dtype(df[c]):
                 info = f"number, {s.min()} .. {s.max()}" if len(s) else "number, rỗng"
             else:
-                vals = s.astype(str).value_counts().index[:5].tolist()
-                info = f"text, {s.nunique()} giá trị khác nhau, vd: {vals}"
+                vc = s.astype(str).value_counts()
+                if len(vc) <= ALL_VALUES_MAX:  # statuses, payment methods...: a rare value missed = wrong filter
+                    info = f"text, đủ {len(vc)} giá trị: {vc.index.tolist()}"
+                else:
+                    info = f"text, {len(vc)} giá trị khác nhau, vd: {vc.index[:5].tolist()}"
             d = t.descriptions.get(c)
             out.append(f"- `{c}`: {info}" + (f" — {d}" if d else ""))
         out.append(df.drop(columns="_source").head(n_rows).to_string(index=False, max_colwidth=40))
