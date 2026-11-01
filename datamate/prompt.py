@@ -5,7 +5,7 @@ from datamate.linking import EntityHit
 from datamate.loader import Business, schema_summary
 
 CONTRACT = """# Cách trả lời
-Viết đúng MỘT khối ```python chứa hàm:
+Viết đúng MỘT khối ```python, code ngắn gọn, không viết comment, không giải thích trước hay sau khối code. Khối đó chứa hàm:
 
 def answer(tables, periods, as_of):
     ...

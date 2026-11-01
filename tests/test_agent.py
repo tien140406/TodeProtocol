@@ -55,3 +55,8 @@ def test_timeout_feedback_hints_at_slow_patterns():
 def test_contract_shows_filter_idiom():
     from datamate.prompt import CONTRACT
     assert "df[mask1 & mask2]" in CONTRACT
+
+
+def test_contract_asks_for_short_code():
+    from datamate.prompt import CONTRACT
+    assert "không viết comment" in CONTRACT
