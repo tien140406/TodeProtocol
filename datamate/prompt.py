@@ -6,11 +6,18 @@ from datamate.loader import Business, schema_summary
 from datamate.unanswerable import question_periods
 
 CONTRACT = """# Cách trả lời
-Viết đúng MỘT khối ```python, code ngắn gọn, không viết comment, không giải thích trước hay sau khối code. Khối đó chứa hàm:
+Viết đúng MỘT khối ```python, không giải thích trước hay sau khối code. Khối đó chứa hàm:
 
 def answer(tables, periods, as_of):
+    # PLAN: <các bước tính, 1-3 dòng>
+    # RULES APPLIED: <mục rulebook áp dụng, vd §1 bỏ cả đơn huỷ/trả; §2 tuần bắt đầu thứ Hai>
+    # PERIOD: <kỳ dùng, đúng ngày đã tính sẵn>
+    # FILTERS: <bảng, cột và giá trị lọc nguyên văn>
+    # EXPECTED TYPE: <type>
     ...
     return {"type": <type>, "value": <giá trị>}
+
+Giữ 5 dòng comment đầu hàm như trên; trong thân hàm có thể comment ngắn từng bước.
 
 - `tables`: dict tên bảng -> pandas DataFrame đã làm sạch (cột ngày là datetime64, cột tiền/số là số). Dùng đúng tên bảng, tên cột như mô tả.
 - `as_of`: datetime.date, là "hôm nay" của câu hỏi.

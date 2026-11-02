@@ -57,9 +57,11 @@ def test_contract_shows_filter_idiom():
     assert "df[mask1 & mask2]" in CONTRACT
 
 
-def test_contract_asks_for_short_code():
+def test_contract_asks_for_structured_comment_header():
     from datamate.prompt import CONTRACT
-    assert "không viết comment" in CONTRACT
+    for h in ("# PLAN:", "# RULES APPLIED:", "# PERIOD:", "# FILTERS:", "# EXPECTED TYPE:"):
+        assert h in CONTRACT
+    assert "không viết comment" not in CONTRACT  # comments are the model's reasoning (eval_v4)
 
 
 def test_attempt_relabels_to_expected_type(shop_pickle):
