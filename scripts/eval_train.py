@@ -45,7 +45,7 @@ def main() -> None:
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--base-url", default="http://127.0.0.1:8080/v1")
     ap.add_argument("--model", default="qwen")
-    ap.add_argument("--workers", type=int, default=2)
+    ap.add_argument("--workers", type=int, default=4)  # = llama-server --parallel
     ap.add_argument("--n", type=int, default=1)
     ap.add_argument("--out", type=Path, required=True)
     a = ap.parse_args()

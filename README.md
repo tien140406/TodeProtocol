@@ -13,7 +13,7 @@ Tổng tham số: **9,65B** (≤ 15B; phát hành 27/02/2026, Apache-2.0). Khôn
 
 ## Chạy
 - Dev: `uv sync`, `uv run pytest`, `uv run python scripts/eval_train.py --split data/train --sample 90 --out result/x`
-  (cần server OpenAI-compatible, ví dụ `llama-server -m weights/Qwen3.5-9B-Q4_K_M.gguf --alias qwen --jinja --port 8080`).
+  (cần server OpenAI-compatible; trên RTX 4060 8 GB tốt nhất: `llama-server -m weights/Qwen3.5-9B-Q4_K_M.gguf --alias qwen -ngl 99 -c 81920 --parallel 4 -ctk q8_0 -ctv q8_0 --jinja -fa on --port 8080`, 46 tok/s tổng so với 36 tok/s của 2 slot).
 - Nộp: `predict.sh` (entrypoint Docker) đọc `/data`, ghi `/result/submission.jsonl` và `/result/logs/<id>.json`.
 
 Dữ liệu thi, weights, khoá/token không được commit.
