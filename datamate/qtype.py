@@ -33,3 +33,11 @@ def guess_type(question: str) -> str:
     if _STRING.search(s) and not _COUNT.search(s):
         return "string"
     return "number"
+
+
+_MONTH_Q = re.compile(r"\bthang (nao[fsrxj]?|may)\b")
+
+
+def asks_month(question: str) -> bool:
+    """'tháng nào ...' asks for a month: rulebook §9 wants YYYY-MM (matches all 145 train date answers)."""
+    return bool(_MONTH_Q.search(telex_fold(normalize_question(question))))

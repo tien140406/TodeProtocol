@@ -9,7 +9,7 @@ from datamate.linking import EntityHit, link_entities
 from datamate.llm import extract_code
 from datamate.loader import Business
 from datamate.prompt import build_messages
-from datamate.qtype import guess_type
+from datamate.qtype import asks_month, guess_type
 from datamate.sandbox import run_candidate
 from datamate.unanswerable import unanswerable_flags
 
@@ -68,6 +68,8 @@ def attempt(question: str, as_of: date, ctx: Context, llm, seed: int, temperatur
             raw = (r.type, r.value)
             if r.ok:
                 fa = format_answer(relabel(r.type, r.value, expected_type), r.value)
+                if fa is not None and fa["type"] == "date" and len(fa["answer"]) == 10 and asks_month(question):
+                    fa["answer"] = fa["answer"][:7]
                 if fa is not None and fa["type"] == "number" and fa["answer"] == 0 and zero is None and round_ < MAX_REPAIRS:
                     zero = Candidate(code, fa, round_, None, 0.0, raw)  # eval_v0/v2: most zeros were empty filters
                     msgs += [{"role": "assistant", "content": reply}, {"role": "user", "content": ZERO_RECHECK}]

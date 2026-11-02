@@ -32,3 +32,10 @@ def test_guess_type_train_accuracy(train_split):
     golds = [g for g in golds if g["type"] != "unanswerable"]
     ok = sum(guess_type(qs[g["id"]]) == g["type"] for g in golds)
     assert ok / len(golds) >= 0.97
+
+
+def test_month_questions():
+    from datamate.qtype import asks_month
+    assert asks_month("e trong 3 thang tu thang 9/2025 den thang 11/2025, thang nao co dthu cao nhat")
+    assert asks_month("doanh thu tháng naof lớn nhất")
+    assert not asks_month("tháng 5/2025 ngày nào cửa hàng bán được nhìu tiền nhất")
