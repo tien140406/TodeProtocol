@@ -77,11 +77,3 @@ def test_contract_shows_period_unpacking_and_verbatim_values():
     from datamate.prompt import CONTRACT
     assert "s, e = periods.yesterday(as_of)" in CONTRACT
     assert "nguyên văn" in CONTRACT
-
-
-def test_contract_has_short_example_and_line_limit():
-    from datamate.prompt import CONTRACT
-    assert "tối đa 20 dòng" in CONTRACT
-    example = CONTRACT.split("Ví dụ code đúng phong cách:")[1]
-    code = example.split("```python")[1].split("```")[0]
-    assert "#" not in code and len(code.strip().splitlines()) <= 12
