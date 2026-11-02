@@ -6,11 +6,21 @@ from datamate.loader import Business, schema_summary
 from datamate.unanswerable import question_periods
 
 CONTRACT = """# Cách trả lời
-Viết đúng MỘT khối ```python, code ngắn gọn, không viết comment, không giải thích trước hay sau khối code. Khối đó chứa hàm:
+Viết đúng MỘT khối ```python, code ngắn gọn, tối đa 20 dòng, không viết comment (không có dòng bắt đầu bằng #), không giải thích trước hay sau khối code. Khối đó chứa hàm:
 
 def answer(tables, periods, as_of):
     ...
     return {"type": <type>, "value": <giá trị>}
+
+Ví dụ code đúng phong cách:
+```python
+def answer(tables, periods, as_of):
+    df = tables["DonHang"]
+    s, e = periods.yesterday(as_of)
+    bad = df.loc[df["Trạng thái"].isin(["Đã hủy", "Trả hàng"]), "Mã đơn"].unique()
+    d = df[(df["Ngày"].dt.date >= s) & (df["Ngày"].dt.date <= e) & ~df["Mã đơn"].isin(bad)]
+    return {"type": "number", "value": int(d["Thành tiền"].sum())}
+```
 
 - `tables`: dict tên bảng -> pandas DataFrame đã làm sạch (cột ngày là datetime64, cột tiền/số là số). Dùng đúng tên bảng, tên cột như mô tả.
 - `as_of`: datetime.date, là "hôm nay" của câu hỏi.
