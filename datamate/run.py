@@ -135,4 +135,5 @@ if __name__ == "__main__":
          float(env("DATAMATE_BUDGET_S", str(6 * 3600 - 1800))), [LLM(u, model) for u in urls],
          int(env("DATAMATE_N", "4")), Path(env("DATAMATE_CACHE", "/tmp/datamate_cache")),
          Path(env("DATAMATE_FEWSHOT", "fewshot/bank.jsonl")),
+         workers_per_llm=int(env("DATAMATE_WORKERS", "2")),  # = concurrent requests each server serves
          calibrator=Calibrator.load(cal_path) if cal_path.exists() else None)

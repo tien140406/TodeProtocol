@@ -14,6 +14,7 @@ from datamate.cleaners import norm_key, parse_date, parse_number
 HEADER_SCAN_ROWS = 20
 TYPE_THRESHOLD = 0.9
 ALL_VALUES_MAX = 30
+MAX_LOAD_WORKERS = 8  # each openpyxl process can peak near 1 GB; 8 keeps a 16 GB dev laptop safe
 _DATE_NAME = re.compile(r"ngay|date|gio|thoi gian|han dung|han su dung|time")
 _KEEP_STR_NAME = re.compile(r"^ma\b|^ma[ _]|phone|sdt|dien thoai|vach|barcode|bien so|so lo|^so (phieu|ct|chung tu|hd)|imei|serial|so seri")
 _FOOTER = re.compile(r"^(cong|tong|ghi chu)\b")
@@ -296,7 +297,7 @@ def load_all(paths: list[Path], cache_dir: Path, workers: int | None = None) -> 
     from concurrent.futures import ProcessPoolExecutor
 
     jobs = [(Path(p), Path(cache_dir)) for p in paths]
-    workers = workers or min(len(jobs), os.cpu_count() or 1) or 1
+    workers = workers or min(len(jobs), os.cpu_count() or 1, MAX_LOAD_WORKERS) or 1
     if workers == 1:
         return dict(map(_load_one, jobs))
     with ProcessPoolExecutor(workers) as ex:
