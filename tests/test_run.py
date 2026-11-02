@@ -85,3 +85,20 @@ def test_calibrator_low_p_abstains(tmp_path):
     rows = {r["id"]: r for r in map(json.loads, (out / "submission.jsonl").read_text(encoding="utf-8").splitlines())}
     assert rows["q1"]["type"] == "abstain"
     assert json.loads((out / "logs" / "q1.json").read_text(encoding="utf-8"))["p"] == 0.1
+
+
+class ExplodingLLM:
+    def complete(self, messages, seed, temperature, max_tokens=2048):
+        raise AssertionError("resume must not call the model for finished questions")
+
+
+def test_resume_skips_logged_questions(tmp_path):
+    split, out = make_split(tmp_path), tmp_path / "result"
+    main(split, out, budget_seconds=3600, llms=[FakeLLM()], n_candidates=1, cache_dir=tmp_path / "cache")
+    first = sorted((out / "submission.jsonl").read_text(encoding="utf-8").splitlines())
+    (out / "logs" / "q3.json").write_text("{broken", encoding="utf-8")  # half-written log from a killed run
+    main(split, out, budget_seconds=3600, llms=[ExplodingLLM()], n_candidates=1, cache_dir=tmp_path / "cache", resume=True)
+    rows = {r["id"]: r for r in map(json.loads, (out / "submission.jsonl").read_text(encoding="utf-8").splitlines())}
+    assert set(rows) == {"q1", "q2", "q3"}
+    assert rows["q1"] == {"id": "q1", "type": "number", "answer": 3500}  # kept from the first run
+    assert rows["q3"]["type"] == "abstain"  # broken log -> recomputed; the exploding model makes it abstain

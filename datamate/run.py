@@ -76,12 +76,15 @@ def solve(q: dict, ctx: Context, llm, n: int, bank: list[dict], calibrator=None)
 
 
 def main(data_dir: Path, result_dir: Path, budget_seconds: float, llms: list, n_candidates: int,
-         cache_dir: Path, fewshot_path: Path | None = None, workers_per_llm: int = 2, calibrator=None) -> None:
+         cache_dir: Path, fewshot_path: Path | None = None, workers_per_llm: int = 2, calibrator=None,
+         resume: bool = False) -> None:
     t_start = time.monotonic()  # loading shops counts against the budget
     data_dir, result_dir = Path(data_dir), Path(result_dir)
     (result_dir / "logs").mkdir(parents=True, exist_ok=True)
     with open(data_dir / "questions.jsonl", encoding="utf-8") as f:
         qs = sorted((json.loads(line) for line in f if line.strip()), key=lambda q: (q["business_id"], q["id"]))
+    previous = _finished(result_dir, qs) if resume else {}
+    todo = [q for q in qs if q["id"] not in previous]
     rulebook = (data_dir / "rulebook.md").read_text(encoding="utf-8")
     bank = load_bank(fewshot_path)
     shops = sorted({q["business_id"] for q in qs})
@@ -92,7 +95,7 @@ def main(data_dir: Path, result_dir: Path, budget_seconds: float, llms: list, n_
         else:
             ctxs[b] = Context(res, cache_path(data_dir / "data" / b, cache_dir), data_dir / "calendar.csv", rulebook)
     server = {b: llms[i % len(llms)] for i, b in enumerate(shops)}  # fixed shop -> server assignment
-    budget = Budget(budget_seconds - (time.monotonic() - t_start), len(qs), n_candidates,
+    budget = Budget(budget_seconds - (time.monotonic() - t_start), len(todo), n_candidates,
                     parallel=workers_per_llm * len(llms))
 
     def job(q):
@@ -111,7 +114,11 @@ def main(data_dir: Path, result_dir: Path, budget_seconds: float, llms: list, n_
     done, lock = set(), threading.Lock()
     with open(result_dir / "submission.jsonl", "w", encoding="utf-8") as sub, \
             ThreadPoolExecutor(workers_per_llm * len(llms)) as ex:
-        futs = {ex.submit(job, q): q for q in qs}
+        for qid, final in previous.items():
+            sub.write(json.dumps({"id": qid, **final}, ensure_ascii=False) + "\n")
+            done.add(qid)
+        sub.flush()
+        futs = {ex.submit(job, q): q for q in todo}
         for fut in as_completed(futs):
             q = futs[fut]
             final, log = fut.result()
@@ -126,6 +133,18 @@ def main(data_dir: Path, result_dir: Path, budget_seconds: float, llms: list, n_
                 sub.write(json.dumps({"id": q["id"], "type": "abstain"}) + "\n")
 
 
+def _finished(result_dir: Path, qs: list[dict]) -> dict[str, dict]:
+    """Final answers already logged by an interrupted run; a missing or half-written log is redone."""
+    out = {}
+    for q in qs:
+        p = result_dir / "logs" / f"{q['id']}.json"
+        try:
+            out[q["id"]] = json.loads(p.read_text(encoding="utf-8"))["final"]
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+    return out
+
+
 if __name__ == "__main__":
     env = os.environ.get
     urls = env("DATAMATE_LLM_URLS", "http://127.0.0.1:8000/v1,http://127.0.0.1:8001/v1").split(",")
@@ -136,4 +155,5 @@ if __name__ == "__main__":
          int(env("DATAMATE_N", "4")), Path(env("DATAMATE_CACHE", "/tmp/datamate_cache")),
          Path(env("DATAMATE_FEWSHOT", "fewshot/bank.jsonl")),
          workers_per_llm=int(env("DATAMATE_WORKERS", "2")),  # = concurrent requests each server serves
-         calibrator=Calibrator.load(cal_path) if cal_path.exists() else None)
+         calibrator=Calibrator.load(cal_path) if cal_path.exists() else None,
+         resume=env("DATAMATE_RESUME", "0") == "1")
