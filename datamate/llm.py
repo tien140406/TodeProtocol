@@ -22,7 +22,8 @@ def extract_code(reply: str) -> str | None:
 
 class LLM:
     def __init__(self, base_url: str, model: str, timeout: float = 300):
-        self.client = OpenAI(base_url=base_url, api_key="local", timeout=timeout, max_retries=1)
+        # 8 retries with the client's exponential backoff ride out a server restart (~30 s model load)
+        self.client = OpenAI(base_url=base_url, api_key="local", timeout=timeout, max_retries=8)
         self.model = model
 
     def complete(self, messages: list[dict], seed: int, temperature: float, max_tokens: int = 2048) -> str:
