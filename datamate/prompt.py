@@ -28,6 +28,8 @@ def answer(tables, periods, as_of):
 - Khách lẻ (vãng lai, "kl", "khách lẻ", để trống) không phải là một khách: không xếp hạng, không đếm khi hỏi về khách.
 - Ô trống ở các dòng sau của cùng một đơn mang giá trị của dòng đầu đơn (ffill theo mã đơn). Hai dòng giống hệt nhau của cùng một đơn chỉ tính một lần.
 - So sánh tên không phân biệt hoa thường, dấu câu; khớp mã nếu có.
+- Mỗi hàm periods trả MỘT CẶP ngày: s, e = periods.yesterday(as_of), rồi lọc (df[c].dt.date >= s) & (df[c].dt.date <= e); không so df[c].dt.date == periods.yesterday(as_of). Nếu prompt đã ghi sẵn kỳ thời gian thì dùng đúng các ngày đó.
+- So giá trị chữ (trạng thái, hình thức thanh toán, nhóm...) đúng nguyên văn như danh sách giá trị đã liệt kê của cột; không tự bỏ dấu, không tự đổi chữ.
 - Cột ngày là datetime64: so với `date` thì dùng df[c].dt.date (ví dụ df[c].dt.date == as_of, (df[c].dt.date >= s) & (df[c].dt.date <= e)); không so trực tiếp df[c] == as_of.
 - Lọc dòng bằng df[mask1 & mask2] (không viết df[mask1] & mask2); không apply/iterrows theo dòng — bảng có thể hàng trăm nghìn dòng.
 - Có sẵn hàm sql("select ... from \"TenBang\"") chạy DuckDB trên các bảng trên, trả DataFrame; tên bảng, tên cột đặt trong ngoặc kép. Nên dùng cho phép nối (join) hoặc gom nhóm trên bảng lớn.

@@ -67,3 +67,19 @@ def test_attempt_relabels_to_expected_type(shop_pickle):
     c = attempt("tháng nào bán nhiều nhất", date(2025, 3, 31), ctx(shop_pickle), FakeLLM([reply]), seed=1,
                 temperature=0.0, expected_type="date")
     assert c.answer == {"type": "date", "answer": "2025-03"}
+
+
+ZERO = "```python\ndef answer(tables, periods, as_of):\n    return {'type': 'number', 'value': 0}\n```"
+
+
+def test_zero_result_gets_one_recheck(shop_pickle):
+    llm = FakeLLM([ZERO, GOOD])
+    c = attempt("tổng tiền hôm qua", date(2025, 3, 31), ctx(shop_pickle), llm, seed=1, temperature=0.0)
+    assert c.answer == {"type": "number", "answer": 3500} and len(llm.calls) == 2
+    assert "= 0" in llm.calls[1][-1]["content"]
+
+
+def test_zero_confirmed_is_kept(shop_pickle):
+    llm = FakeLLM([ZERO, ZERO])
+    c = attempt("mấy đơn huỷ", date(2025, 3, 31), ctx(shop_pickle), llm, seed=1, temperature=0.0)
+    assert c.answer == {"type": "number", "answer": 0} and len(llm.calls) == 2

@@ -71,3 +71,9 @@ def test_prompt_shows_resolved_periods():
     b = shop({"So": pd.DataFrame({"Hàng": ["a", "b", "c"]})})
     user = build_messages("Cho tôi biết dthu hqua.", date(2026, 11, 1), b, "RB", [], [], [])[-1]["content"]
     assert "hôm qua: 2026-10-31 .. 2026-10-31" in user
+
+
+def test_contract_shows_period_unpacking_and_verbatim_values():
+    from datamate.prompt import CONTRACT
+    assert "s, e = periods.yesterday(as_of)" in CONTRACT
+    assert "nguyên văn" in CONTRACT

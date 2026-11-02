@@ -14,6 +14,8 @@ from datamate.sandbox import run_candidate
 from datamate.unanswerable import unanswerable_flags
 
 MAX_REPAIRS = 2
+ZERO_RECHECK = ("Kết quả = 0. Kiểm tra lại bộ lọc: khoảng ngày (dùng đúng kỳ đã tính sẵn, s, e = ...), giá trị trạng thái "
+                "đúng nguyên văn, tên mặt hàng/khách khớp dữ liệu. Nếu đúng là 0 thì trả lại y như cũ. Trả đúng MỘT khối ```python.")
 
 
 @dataclass
@@ -55,6 +57,7 @@ def attempt(question: str, as_of: date, ctx: Context, llm, seed: int, temperatur
     msgs = list(messages or prepare(question, as_of, ctx)[0])
     expected_type = expected_type or guess_type(question)
     code, error, raw = None, None, None
+    zero = None  # a valid 0 kept while the model re-checks it once
     for round_ in range(MAX_REPAIRS + 1):
         reply = llm.complete(msgs, seed=seed + round_, temperature=temperature)
         code = extract_code(reply)
@@ -65,6 +68,10 @@ def attempt(question: str, as_of: date, ctx: Context, llm, seed: int, temperatur
             raw = (r.type, r.value)
             if r.ok:
                 fa = format_answer(relabel(r.type, r.value, expected_type), r.value)
+                if fa is not None and fa["type"] == "number" and fa["answer"] == 0 and zero is None and round_ < MAX_REPAIRS:
+                    zero = Candidate(code, fa, round_, None, 0.0, raw)  # eval_v0/v2: most zeros were empty filters
+                    msgs += [{"role": "assistant", "content": reply}, {"role": "user", "content": ZERO_RECHECK}]
+                    continue
                 if fa is not None:
                     return Candidate(code, fa, round_, None, time.time() - t0, raw)
                 error = f"Kết quả không hợp lệ với type '{r.type}': {r.value!r}"[:800]
@@ -72,4 +79,7 @@ def attempt(question: str, as_of: date, ctx: Context, llm, seed: int, temperatur
                 error = r.error
         if round_ < MAX_REPAIRS:
             msgs += [{"role": "assistant", "content": reply}, {"role": "user", "content": _feedback(error, ctx.business)}]
+    if zero is not None:
+        zero.seconds = time.time() - t0
+        return zero
     return Candidate(code, None, MAX_REPAIRS, error, time.time() - t0, raw)
