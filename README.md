@@ -13,7 +13,7 @@ Tổng tham số: **9,65B** (≤ 15B; phát hành 27/02/2026, Apache-2.0). Khôn
 
 ## Chạy
 - Dev: `uv sync`, `uv run pytest`, `uv run python scripts/eval_train.py --split data/train --sample 90 --out result/x`
-  (cần server OpenAI-compatible; trên RTX 4060 8 GB tốt nhất là bản CUDA 12.4 của llama.cpp (release b12032, giải nén ở `C:SERSADMIN	OOLSlAMA-CUDA-B12032`): `LLAMA-SERVER -M weights/Qwen3.5-9B-Q4_K_M.gguf --alias qwen -ngl 99 -c 81920 --parallel 4 -ctk q8_0 -ctv q8_0 --jinja -fa on --port 8080`, 55,9 tok/s tổng; Vulkan cùng cấu hình 46,3 tok/s; Vulkan 2 slot 35,7 tok/s).
+  (cần server OpenAI-compatible; trên RTX 4060 8 GB tốt nhất là bản CUDA 12.4 của llama.cpp (release b12032, giải nén ở `C:\Users\ADMIN\tools\llama-cuda-b12032`): `llama-server -m weights/Qwen3.5-9B-Q4_K_M.gguf --alias qwen -ngl 99 -c 81920 --parallel 4 -ctk q8_0 -ctv q8_0 --jinja -fa on --port 8080`, 55,9 tok/s tổng; Vulkan cùng cấu hình 46,3 tok/s; Vulkan 2 slot 35,7 tok/s).
 - Nộp: `predict.sh` (entrypoint Docker) đọc `/data`, ghi `/result/submission.jsonl` và `/result/logs/<id>.json`.
 
 Dữ liệu thi, weights, khoá/token không được commit.
