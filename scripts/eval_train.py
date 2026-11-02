@@ -89,6 +89,11 @@ def main() -> None:
           f"  total {time.time() - t0:.0f}s")
     for t, v in sorted(r["by_type"].items()):
         print(f"  {t:12s} n={v['n']:4d} correct={v['correct']:4d} wrong={v['wrong']:4d} abstain={v['abstain']:4d}")
+    pa = {b: (v["correct"] - v["wrong"]) / v["n"] for b, v in r["by_business"].items()}
+    folds = [[pa[b] for i, b in enumerate(sorted(pa)) if i % 3 == k] for k in range(3)]  # 3 shop folds, as in the plan
+    se = ((1 - r["pa"] ** 2) / r["n"]) ** 0.5  # scores in {-1, 0, 1}: variance <= 1 - PA^2
+    print(f"  PA standard error ~{se:.3f} (n={r['n']}); folds: " + ", ".join(f"{sum(f) / len(f):.3f}" for f in folds if f))
+    print("  per shop: " + ", ".join(f"{b}={v:+.2f}" for b, v in sorted(pa.items())))
 
 
 if __name__ == "__main__":

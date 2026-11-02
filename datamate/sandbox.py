@@ -1,5 +1,6 @@
 """Run one candidate answer() in a separate, isolated Python process with a hard timeout."""
 import json
+import os
 import subprocess
 import sys
 import time
@@ -21,6 +22,15 @@ class SandboxResult:
 
 def run_candidate(code: str, business_pkl: Path, calendar_csv: Path, as_of: date,
                   timeout: float = DEFAULT_TIMEOUT) -> SandboxResult:
+    """Fork worker on POSIX (tables loaded once per shop); a fresh subprocess elsewhere or with DATAMATE_ZYGOTE=0."""
+    if hasattr(os, "fork") and os.environ.get("DATAMATE_ZYGOTE", "1") == "1":
+        from datamate.zygote import run_in_worker
+        return run_in_worker(code, business_pkl, calendar_csv, as_of, timeout)
+    return run_candidate_subprocess(code, business_pkl, calendar_csv, as_of, timeout)
+
+
+def run_candidate_subprocess(code: str, business_pkl: Path, calendar_csv: Path, as_of: date,
+                             timeout: float = DEFAULT_TIMEOUT) -> SandboxResult:
     t0 = time.time()
     cmd = [sys.executable, "-I", "-m", "datamate._runner", str(business_pkl), str(calendar_csv), as_of.isoformat()]
     try:

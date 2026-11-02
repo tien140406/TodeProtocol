@@ -82,16 +82,16 @@ def sql_helper(tables: dict, mem_mb: int | None = None):
     return sql
 
 
-def main() -> None:
-    limit_memory()
-    pkl, cal_path, as_of = sys.argv[1], sys.argv[2], date.fromisoformat(sys.argv[3])
-    code = sys.stdin.buffer.read().decode("utf-8")  # -I ignores PYTHONIOENCODING; Windows default is cp1252
-    sys.stdout.reconfigure(encoding="utf-8")
+def load_shop(pkl: str, cal_path: str) -> tuple[dict, SimpleNamespace]:
+    with open(pkl, "rb") as f:
+        b = pickle.load(f)
+    tables = {k: t.df.drop(columns="_source") for k, t in b.tables.items()}  # copy-on-write: no duplicate data
+    return tables, periods_api(periods.load_calendar(cal_path))
+
+
+def execute(code: str, tables: dict, api: SimpleNamespace, as_of: date) -> dict:
+    """Run candidate code against loaded tables; never raises. Shared by the subprocess and the fork worker."""
     try:
-        with open(pkl, "rb") as f:
-            b = pickle.load(f)
-        tables = {k: t.df.drop(columns="_source") for k, t in b.tables.items()}  # copy-on-write: no duplicate data
-        api = periods_api(periods.load_calendar(cal_path))
         ns = {"sql": sql_helper(tables)}
         with contextlib.redirect_stdout(io.StringIO()):
             exec(compile(code, "<candidate>", "exec"), ns)
@@ -100,7 +100,19 @@ def main() -> None:
             out = ns["answer"](tables, api, as_of)
         if not isinstance(out, dict) or "type" not in out:
             raise TypeError(f"answer() must return {{'type':..., 'value':...}}, got {type(out).__name__}")
-        res = {"ok": True, "type": str(out["type"]), "value": jsonable(out.get("value", out.get("reason")))}
+        return {"ok": True, "type": str(out["type"]), "value": jsonable(out.get("value", out.get("reason")))}
+    except Exception:
+        return {"ok": False, "error": traceback.format_exc()[-MAX_ERROR:]}
+
+
+def main() -> None:
+    limit_memory()
+    pkl, cal_path, as_of = sys.argv[1], sys.argv[2], date.fromisoformat(sys.argv[3])
+    code = sys.stdin.buffer.read().decode("utf-8")  # -I ignores PYTHONIOENCODING; Windows default is cp1252
+    sys.stdout.reconfigure(encoding="utf-8")
+    try:
+        tables, api = load_shop(pkl, cal_path)
+        res = execute(code, tables, api, as_of)
     except Exception:
         res = {"ok": False, "error": traceback.format_exc()[-MAX_ERROR:]}
     print(json.dumps(res, ensure_ascii=False))
