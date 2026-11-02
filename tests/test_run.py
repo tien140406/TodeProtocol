@@ -102,3 +102,41 @@ def test_resume_skips_logged_questions(tmp_path):
     assert set(rows) == {"q1", "q2", "q3"}
     assert rows["q1"] == {"id": "q1", "type": "number", "answer": 3500}  # kept from the first run
     assert rows["q3"]["type"] == "abstain"  # broken log -> recomputed; the exploding model makes it abstain
+
+
+class SeedLLM:
+    """Answers with its seed when disagree=True (every candidate differs), else a constant."""
+    def __init__(self, disagree):
+        self.disagree, self.calls, self.prompts = disagree, 0, []
+
+    def complete(self, messages, seed, temperature, max_tokens=2048):
+        self.calls += 1
+        self.prompts.append(messages[-1]["content"])
+        if "BOOM" in messages[-1]["content"]:
+            raise RuntimeError("server died")
+        v = seed % 997 + 1 if self.disagree else 7
+        return f"```python\ndef answer(tables, periods, as_of):\n    return {{'type': 'number', 'value': {v}}}\n```"
+
+
+def test_adaptive_voting_stops_when_first_three_agree(tmp_path):
+    llm = SeedLLM(disagree=False)
+    main(make_split(tmp_path), tmp_path / "r", 3600, [llm], n_candidates=8, cache_dir=tmp_path / "c")
+    assert llm.calls == 3 + 1 + 3  # q1 and q3 stop after 3 agreeing candidates; q2 fails on its first call
+
+
+def test_adaptive_voting_extends_on_disagreement(tmp_path):
+    llm = SeedLLM(disagree=True)
+    main(make_split(tmp_path), tmp_path / "r", 3600, [llm], n_candidates=8, cache_dir=tmp_path / "c")
+    assert llm.calls == 8 + 1 + 8
+
+
+def test_fewshots_from_own_shop_are_excluded_on_train(tmp_path):
+    bank = tmp_path / "bank.jsonl"
+    bank.write_text(json.dumps({"business_id": "biz_a", "question_norm": "tổng tiền", "code": "OWN-SHOP-CODE", "type": "number"}) + "\n",
+                    encoding="utf-8")
+    split, llm = make_split(tmp_path), SeedLLM(disagree=False)
+    main(split, tmp_path / "r", 3600, [llm], 1, tmp_path / "c", fewshot_path=bank, exclude_own_shop=True)
+    assert llm.prompts and all("OWN-SHOP-CODE" not in p for p in llm.prompts)
+    llm2 = SeedLLM(disagree=False)
+    main(split, tmp_path / "r2", 3600, [llm2], 1, tmp_path / "c", fewshot_path=bank)
+    assert any("OWN-SHOP-CODE" in p for p in llm2.prompts)

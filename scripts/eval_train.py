@@ -14,6 +14,7 @@ from datetime import date
 from pathlib import Path
 
 from datamate.agent import Context
+from datamate.fewshot import load_bank
 from datamate.llm import LLM
 from datamate.run import solve as run_solve
 from datamate.loader import cache_path, load_all
@@ -47,6 +48,7 @@ def main() -> None:
     ap.add_argument("--model", default="qwen")
     ap.add_argument("--workers", type=int, default=4)  # = llama-server --parallel
     ap.add_argument("--n", type=int, default=1)
+    ap.add_argument("--fewshot", type=Path, default=Path("fewshot/bank.jsonl"))
     ap.add_argument("--out", type=Path, required=True)
     a = ap.parse_args()
     a.out.mkdir(parents=True, exist_ok=True)
@@ -57,10 +59,11 @@ def main() -> None:
     loaded = load_all([a.split / "data" / b for b in shops], CACHE)
     ctxs = {b: Context(loaded[b], cache_path(a.split / "data" / b, CACHE), a.split / "calendar.csv", rulebook) for b in shops}
     llm = LLM(a.base_url, a.model)
+    bank = load_bank(a.fewshot)
 
     def solve(q):
         try:  # same path as the submission pipeline (decide() included), N candidates
-            sub, log = run_solve(q, ctxs[q["business_id"]], llm, a.n, [])
+            sub, log = run_solve(q, ctxs[q["business_id"]], llm, a.n, bank, exclude_own_shop=True)  # no own-shop few-shots
             log["question"] = q["question"]
         except Exception as e:  # one bad question must not stop the run
             sub, log = {"type": "abstain"}, {"id": q["id"], "error": repr(e)}

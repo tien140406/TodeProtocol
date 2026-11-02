@@ -22,6 +22,7 @@ from datamate.loader import cache_path, load_all
 from datamate.vote import cluster, decide, features
 
 SAMPLE_TEMPERATURE = 0.7
+ADAPTIVE_FIRST = 3
 RESERVE_S = 600  # stop starting questions 10 min before the deadline
 
 
@@ -56,15 +57,24 @@ class Budget:
                 self.sec_per_cand = s if self.sec_per_cand is None else 0.7 * self.sec_per_cand + 0.3 * s
 
 
-def solve(q: dict, ctx: Context, llm, n: int, bank: list[dict], calibrator=None) -> tuple[dict, dict]:
+def solve(q: dict, ctx: Context, llm, n: int, bank: list[dict], calibrator=None,
+          exclude_own_shop: bool = False) -> tuple[dict, dict]:
     t0 = time.time()
     as_of = date.fromisoformat(q["as_of_date"])
-    ctx = dataclasses.replace(ctx, fewshots=select_fewshots(q["question"], bank))
+    shots = select_fewshots(q["question"], bank, exclude_business=q["business_id"] if exclude_own_shop else None)
+    ctx = dataclasses.replace(ctx, fewshots=shots)
     msgs, flags, hits = prepare(q["question"], as_of, ctx)
-    cands = [attempt(q["question"], as_of, ctx, llm, candidate_seed(q["id"], i), 0.0 if i == 0 else SAMPLE_TEMPERATURE, msgs)
-             for i in range(n)]
+
+    def run(i):
+        return attempt(q["question"], as_of, ctx, llm, candidate_seed(q["id"], i), 0.0 if i == 0 else SAMPLE_TEMPERATURE, msgs)
+
+    # adaptive self-consistency: greedy + 2 samples; only a split vote pays for the remaining candidates
+    cands = [run(i) for i in range(min(ADAPTIVE_FIRST, n))]
+    first = cluster([c.answer for c in cands])
+    if n > len(cands) and not (len(first) == 1 and first[0].size == len(cands)):
+        cands += [run(i) for i in range(len(cands), n)]
     clusters = cluster([c.answer for c in cands])
-    feats = features(clusters, n, [c.repairs for c in cands], hits[0].score if hits else 0.0, flags)
+    feats = features(clusters, len(cands), [c.repairs for c in cands], hits[0].score if hits else 0.0, flags)
     p = calibrator.predict(feats) if calibrator else None
     final = decide(clusters, flags, p, calibrator.tau if calibrator else 0.0)
     log = {"id": q["id"], "final": final, "seconds": round(time.time() - t0, 2), "flags": flags, "p": p,
@@ -77,7 +87,7 @@ def solve(q: dict, ctx: Context, llm, n: int, bank: list[dict], calibrator=None)
 
 def main(data_dir: Path, result_dir: Path, budget_seconds: float, llms: list, n_candidates: int,
          cache_dir: Path, fewshot_path: Path | None = None, workers_per_llm: int = 2, calibrator=None,
-         resume: bool = False) -> None:
+         resume: bool = False, exclude_own_shop: bool = False) -> None:
     t_start = time.monotonic()  # loading shops counts against the budget
     data_dir, result_dir = Path(data_dir), Path(result_dir)
     (result_dir / "logs").mkdir(parents=True, exist_ok=True)
@@ -105,7 +115,7 @@ def main(data_dir: Path, result_dir: Path, budget_seconds: float, llms: list, n_
                 return {"type": "abstain"}, {"id": q["id"], "final": {"type": "abstain"}, "error": "time budget exhausted"}
             if q["business_id"] not in ctxs:
                 raise RuntimeError("business failed to load")
-            return solve(q, ctxs[q["business_id"]], server[q["business_id"]], n, bank, calibrator)
+            return solve(q, ctxs[q["business_id"]], server[q["business_id"]], n, bank, calibrator, exclude_own_shop)
         except Exception:
             return {"type": "abstain"}, {"id": q["id"], "final": {"type": "abstain"}, "error": traceback.format_exc()[-2000:]}
         finally:
@@ -156,4 +166,5 @@ if __name__ == "__main__":
          Path(env("DATAMATE_FEWSHOT", "fewshot/bank.jsonl")),
          workers_per_llm=int(env("DATAMATE_WORKERS", "2")),  # = concurrent requests each server serves
          calibrator=Calibrator.load(cal_path) if cal_path.exists() else None,
-         resume=env("DATAMATE_RESUME", "0") == "1")
+         resume=env("DATAMATE_RESUME", "0") == "1",
+         exclude_own_shop=env("DATAMATE_EXCLUDE_OWN_SHOP", "0") == "1")  # train runs only
