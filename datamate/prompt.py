@@ -3,6 +3,7 @@ from datetime import date
 
 from datamate.linking import EntityHit, normalize_question
 from datamate.loader import Business, schema_summary
+from datamate.unanswerable import question_periods
 
 CONTRACT = """# Cách trả lời
 Viết đúng MỘT khối ```python, code ngắn gọn, không viết comment, không giải thích trước hay sau khối code. Khối đó chứa hàm:
@@ -54,5 +55,9 @@ def build_messages(question: str, as_of: date, b: Business, rulebook: str, fewsh
     hint = f"\n(đọc là: {norm})" if norm != question.lower().strip() else ""
     if expected_type:
         hint += f"\nKiểu đáp án dự kiến: {expected_type} (đổi nếu câu hỏi rõ ràng cần kiểu khác)"
+    resolved = question_periods(question, as_of)
+    if resolved:
+        hint += "\nKỳ thời gian đã tính sẵn theo rulebook (gồm cả hai đầu, dùng đúng các ngày này):\n" + "\n".join(
+            f"- {lbl}: {s.isoformat() if s else 'từ đầu dữ liệu'} .. {e.isoformat()}" for lbl, (s, e) in resolved)
     parts.append(f"# Câu hỏi\nHôm nay (as_of): {as_of.isoformat()}\n{question}{hint}")
     return [{"role": "system", "content": system_prompt(rulebook)}, {"role": "user", "content": "\n\n".join(parts)}]

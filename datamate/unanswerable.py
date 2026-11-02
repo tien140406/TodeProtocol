@@ -4,7 +4,7 @@ from datetime import date
 
 from datamate import periods as P
 from datamate.cleaners import norm_key
-from datamate.linking import telex_fold
+from datamate.linking import normalize_question, telex_fold
 from datamate.loader import Business
 
 _SEP = r"\s*(?:/|-|nam)\s*"
@@ -36,31 +36,81 @@ _CAPS = {
 }
 
 
-def mentioned_periods(q: str, as_of: date) -> list[P.Period]:
-    """Explicit months, quarters and days in the question, in order of appearance."""
-    s = telex_fold(q)
-    found = []  # (position, period)
-    taken = []
-
-    def free(m):
-        return all(m.end() <= a or m.start() >= b for a, b in taken)
-
-    for rx, make in [
-        (_MONTH_Y, lambda m: P.month(int(m[2]), int(m[1]))),
-        (_QUARTER_Y, lambda m: P.quarter(int(m[2]), int(m[1]))),
-        (_DAY, lambda m: P.day(date(int(m[3]), int(m[2]), int(m[1])))),
-        (_MONTH, lambda m: P.month(P.month_no_year(int(m[1]), as_of), int(m[1]))),
-        (_QUARTER, lambda m: P.quarter(P.quarter_no_year(int(m[1]), as_of), int(m[1]))),
-    ]:
+def _scan(s: str, rules, taken: list) -> list[tuple[int, str, tuple]]:
+    """Apply (regex, make(m) -> (label, period)) rules in order; a span matched once is not matched again."""
+    found = []
+    for rx, make in rules:
         for m in rx.finditer(s):
-            if not free(m):
+            if any(m.start() < b and m.end() > a for a, b in taken):
                 continue
             try:
-                found.append((m.start(), make(m)))
+                found.append((m.start(), *make(m)))
                 taken.append((m.start(), m.end()))
             except ValueError:  # month 13, day 31/02...
                 continue
-    return [p for _, p in sorted(found)]
+    return found
+
+
+def _explicit_rules(as_of: date):
+    def my(m, y):
+        return f"tháng {int(m)}/{y}", P.month(y, int(m))
+
+    def qy(q, y):
+        return f"quý {int(q)}/{y}", P.quarter(y, int(q))
+
+    return [
+        (_MONTH_Y, lambda m: my(m[1], int(m[2]))),
+        (_QUARTER_Y, lambda m: qy(m[1], int(m[2]))),
+        (_DAY, lambda m: (f"ngày {int(m[1]):02d}/{int(m[2]):02d}/{m[3]}", P.day(date(int(m[3]), int(m[2]), int(m[1]))))),
+        (_MONTH, lambda m: my(m[1], P.month_no_year(int(m[1]), as_of))),
+        (_QUARTER, lambda m: qy(m[1], P.quarter_no_year(int(m[1]), as_of))),
+    ]
+
+
+def mentioned_periods(q: str, as_of: date) -> list[P.Period]:
+    """Explicit months, quarters and days in the question, in order of appearance."""
+    return [p for _, _, p in sorted(_scan(telex_fold(q), _explicit_rules(as_of), []))]
+
+
+_TODAY = r"(hom nay|bua nay|nay)"
+_CUMUL = " (cộng dồn từ đầu dữ liệu)"
+
+
+def question_periods(q: str, as_of: date) -> list[tuple[str, tuple]]:
+    """Every period the question names, resolved per rulebook §2: [(label, (start, end))]; start None = cumulative."""
+    s = telex_fold(normalize_question(q))
+    relative = [
+        (re.compile(rf"tu (dau nam|ngay 0?1/0?1|0?1/0?1)( nay)?( (toi|den) (het )?{_TODAY})?"), lambda m: ("từ đầu năm", P.ytd(as_of))),
+        (re.compile(rf"(tu dau thang nay|tu dau thang|thang nay)( (toi|den) (het )?{_TODAY})?"),
+         lambda m: ("tháng này", P.this_month(as_of))),
+        (re.compile(r"\btuan nay\b"), lambda m: ("tuần này", P.this_week(as_of))),
+        (re.compile(r"\btuan (truoc|roi|vua roi)\b"), lambda m: ("tuần trước", P.last_week(as_of))),
+        (re.compile(r"\b(\d+) ngay (gan nhat|gan day|qua|vua qua)\b"), lambda m: (f"{m[1]} ngày gần nhất", P.last_n_days(as_of, int(m[1])))),
+        (re.compile(r"\bquy nay\b"), lambda m: ("quý này", (P.quarter(as_of.year, (as_of.month - 1) // 3 + 1)[0], as_of))),
+        (re.compile(r"(den|toi|tinh den) het (ngay )?(\d{1,2})/(\d{1,2})/(\d{4})|tinh den (ngay )?(\d{1,2})/(\d{1,2})/(\d{4})"),
+         lambda m: _until(date(int(m[5] or m[9]), int(m[4] or m[8]), int(m[3] or m[7])))),
+        # bare 'nay' is too loose here ('hết hạn từ nay đến ...'): only 'hôm nay' / 'bữa nay'
+        (re.compile(r"(den|toi) het (ngay )?(hom nay|bua nay)|tinh den (hom nay|bua nay)|cuoi ngay (hom nay|bua nay)"
+                    r"|\b(hom nay|bua nay)\b.*\b(con|ton)\b|\b(con|ton)\b.*\b(hom nay|bua nay)\b"),
+         lambda m: (f"đến hết hôm nay{_CUMUL}", (None, as_of))),
+        (re.compile(r"\b(hom qua|bua qua)\b"), lambda m: ("hôm qua", P.yesterday(as_of))),
+        (re.compile(r"\b(hom nay|bua nay)\b"), lambda m: ("hôm nay", P.day(as_of))),
+    ]
+    taken = []
+    found = _scan(s, relative, taken)
+    if any(lbl == "tháng này" for _, lbl, _ in found):
+        found += _scan(s, [(re.compile(r"(cung ky )?thang (truoc|roi)"),
+                            lambda m: ("tháng trước cùng số ngày", P.prev_month_same_days(as_of)))], taken)
+    prev_start = P.this_month(as_of)[0]
+    found += _scan(s, [(re.compile(r"\bthang (truoc|roi)\b"),
+                        lambda m: ("tháng trước", P.month(*(prev_start.year - 1, 12) if prev_start.month == 1
+                                                           else (prev_start.year, prev_start.month - 1))))], taken)
+    found += _scan(s, _explicit_rules(as_of), taken)
+    return [(lbl, p) for _, lbl, p in sorted(found)]
+
+
+def _until(d: date) -> tuple[str, tuple]:
+    return f"đến hết {d.isoformat()}{_CUMUL}", (None, d)
 
 
 def _required_periods(q: str, as_of: date) -> list[P.Period]:

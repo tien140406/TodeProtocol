@@ -59,3 +59,49 @@ def test_address_flag_ignores_food_names():
         assert "missing:address" not in unanswerable_flags(q, AS_OF, b)
     assert "missing:address" in unanswerable_flags("có bnhiu khách hàng ở đường hậu giang", AS_OF, b)
     assert "missing:address" in unanswerable_flags("Tháng 2/2025, khách đường Lê Trọng Tấn mua bao nhiêu", AS_OF, b)
+
+
+SUN = date(2026, 11, 1)  # a Sunday
+
+
+def _p(q, as_of=SUN):
+    from datamate.unanswerable import question_periods
+    return question_periods(q, as_of)
+
+
+def test_relative_days():
+    assert _p("dthu hôm nay là bao nhiêu") == [("hôm nay", (SUN, SUN))]
+    assert _p("e bua nay cua hang ban duoc bao nhieu tien") == [("hôm nay", (SUN, SUN))]
+    assert _p("Cho tôi biết dthu hqua.") == [("hôm qua", (date(2026, 10, 31), date(2026, 10, 31)))]
+    assert _p("xem giup 7 ngay gan nhat cua hang ban dc bnhiu tien") == [("7 ngày gần nhất", (date(2026, 10, 26), SUN))]
+
+
+def test_relative_weeks_months_year():
+    assert _p("tuan roi ca sang ban duoc may don") == [("tuần trước", (date(2026, 10, 19), date(2026, 10, 25)))]
+    assert _p("tuần này bán mấy ly") == [("tuần này", (date(2026, 10, 26), SUN))]
+    assert _p("số đơn từ đầu nawm tới hết bữa nay là bao nhiêu") == [("từ đầu năm", (date(2026, 1, 1), SUN))]
+    assert _p("Tháng này nhập bao nhiêu tiền") == [("tháng này", (date(2026, 11, 1), SUN))]
+    assert _p("tháng trước bán bao nhiêu") == [("tháng trước", (date(2026, 10, 1), date(2026, 10, 31)))]
+
+
+def test_this_month_vs_previous_same_days():
+    got = _p("doanh thu tu dau thang nay den het hom nay tang hay giam bn % so vs cung ky thang roi", date(2026, 3, 31))
+    assert got == [("tháng này", (date(2026, 3, 1), date(2026, 3, 31))),
+                   ("tháng trước cùng số ngày", (date(2026, 2, 1), date(2026, 2, 28)))]
+
+
+def test_state_until_end_of_today_is_cumulative():
+    assert _p("hôm nay kho còn tồn bao nhiêu lon coca-cola lon lúc cuối ngày") == [("đến hết hôm nay (cộng dồn từ đầu dữ liệu)", (None, SUN))]
+    assert _p("Đến hết ngày 09/07/2026, số tiền khách còn thiếu là bao nhiêu?") == [
+        ("đến hết 2026-07-09 (cộng dồn từ đầu dữ liệu)", (None, date(2026, 7, 9)))]
+
+
+def test_explicit_periods_are_labeled():
+    assert _p("dthu thang 2/2025 bnhiu") == [("tháng 2/2025", (date(2025, 2, 1), date(2025, 2, 28)))]
+    assert _p("ngày 14/06/2026 giá bao nhiêu") == [("ngày 14/06/2026", (date(2026, 6, 14), date(2026, 6, 14)))]
+
+
+def test_from_jan_first_is_ytd_and_bare_nay_is_not_today():
+    assert _p("Tính từ ngày 1/1 đến hết hôm nay, doanh thu năm nay là bao nhiêu?") == [("từ đầu năm", (date(2026, 1, 1), SUN))]
+    got = _p("Theo tồn kho ngày 25/05/2026, có mấy lô hàng còn tồn sẽ hết hạn từ nay đến hết ngày 22/09/2026?")
+    assert all(not lbl.startswith("đến hết hôm nay") for lbl, _ in got)
