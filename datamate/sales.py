@@ -43,7 +43,11 @@ def _period(pos: int = 0):
         def w(self, *a, **kw):
             a = list(a)
             if len(a) > pos and isinstance(a[pos], (tuple, list)) and len(a[pos]) == 2:
-                a[pos:pos + 1] = list(a[pos])
+                nxt = a[pos + 1] if len(a) > pos + 1 else None
+                if isinstance(nxt, (tuple, list)) and len(nxt) == 2:  # s = periods.month(..); e = periods.month(..)
+                    a[pos:pos + 2] = [a[pos][0], nxt[1]]
+                else:
+                    a[pos:pos + 1] = list(a[pos])
             elif len(a) == pos + 1 and "e" not in kw:
                 a.append(a[pos])  # a single day
             a[pos:pos + 2] = [_as_date(x) for x in a[pos:pos + 2]]
@@ -72,6 +76,10 @@ class Sales:
                            "amount": pd.to_numeric(L[lp["amount"]], errors="coerce").fillna(0)}, index=L.index)
         df["code"] = L[lp["product_code"]] if lp.get("product_code") else df["product"]
         self.has_lines = bool(lp.get("product"))
+        if self.has_lines and not lp.get("product_code"):
+            names = self._names_for_codes(df["product"], tables, lp["table"])
+            if names is not None:  # lines only carry product codes: show names, keep codes (§9 ties, aliases)
+                df["product"] = df["code"].map(names).fillna(df["code"])
         self.df = df
         self._tables, self._lines_table = tables, lp["table"]
         df["date"] = pd.to_datetime(self._order_field(profile["date"]["table"], profile["date"]["column"]), errors="coerce")
@@ -99,6 +107,26 @@ class Sales:
         return c
 
     # ---- construction helpers ----
+    @staticmethod
+    def _names_for_codes(products: pd.Series, tables: dict, own: str) -> dict | None:
+        """{code: name} from a product table when the lines' product column holds codes like 'SP0012'."""
+        vals = products.dropna().astype(str).str.strip()
+        if vals.empty or vals.str.fullmatch(r"[A-Za-z]{1,5}[-_]?\d{2,}").mean() < 0.9:
+            return None
+        codes = set(vals.unique())
+        for name, t in tables.items():
+            if name == own:
+                continue
+            text = [c for c in t.columns if c != "_source" and (t[c].dtype == object or pd.api.types.is_string_dtype(t[c]))]
+            key = next((c for c in text if t[c].astype(str).str.strip().isin(codes).mean() >= 0.9
+                        and pd.Series(list(codes)).isin(set(t[c].astype(str).str.strip())).mean() >= 0.9), None)
+            if key is None:
+                continue
+            cands = [c for c in text if c != key and c != "_source" and t[c].nunique() >= 0.9 * t[key].nunique()]
+            if cands:  # the name column: unique per product and the longest text
+                nm = max(cands, key=lambda c: t[c].astype(str).str.len().mean())
+                return dict(zip(t[key].astype(str).str.strip(), t[nm]))
+        return None
     def _order_field(self, table: str, col: str) -> pd.Series:
         if table == self._lines_table:  # flat sheet: blank cells repeat the order's first line (§8)
             return self.L[col].groupby(self.df["order"]).transform("first")

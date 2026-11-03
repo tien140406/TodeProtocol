@@ -120,6 +120,10 @@ def _as_text(v):
     return str(v)
 
 
+_TRUE_WORDS = {"true", "co", "yes"}
+_BOOL_WORDS = _TRUE_WORDS | {"false", "khong", "no"}
+
+
 def _coerce(df: pd.DataFrame, years: list[int | None], descriptions: dict[str, str]) -> tuple[pd.DataFrame, dict[str, float]]:
     df = df.copy()
     fails = {}
@@ -132,6 +136,10 @@ def _coerce(df: pd.DataFrame, years: list[int | None], descriptions: dict[str, s
         if n == 0:
             continue
         key = norm_key(c)
+        words = {norm_key(v) for v in s[mask].unique()}
+        if words <= _BOOL_WORDS:  # TRUE/FALSE flags: as text, astype(bool) would make 'False' true
+            df[c] = s.map(lambda v: norm_key(v) in _TRUE_WORDS if pd.notna(v) else None).astype("boolean")
+            continue
         if _DATE_NAME.search(key) or _DATE_NAME.search(norm_key(descriptions.get(c, ""))[:20]):
             parsed = [_to_datetime(v, y) if m else None for v, y, m in zip(s, years, mask)]
             ok = sum(p is not None for p in parsed)

@@ -60,7 +60,8 @@ DÙNG `sales` thay vì tự lọc trạng thái/đơn trả từ bảng gốc. s
   để trống ở đơn khách lẻ nên groupby('customer') tự bỏ khách lẻ).
   product="tên hoặc mã hàng": chỉ giữ mặt hàng đó (không phân biệt hoa thường, dấu cách, dấu câu).
   catalog="TênBảng": nối thêm mọi cột của bảng danh mục (nhóm hàng, hoạt chất, kê đơn...) vào từng dòng, tự tìm cột khớp mã/tên.
-- sales.match(series, "giá trị") -> mask so khớp không phân biệt hoa thường, dấu cách, dấu câu; dùng khi lọc nhóm hàng, tên khách...
+- sales.match(series, "giá trị") -> mask True/False so khớp không phân biệt hoa thường, dấu cách, dấu câu. Ví dụ:
+  s, e = periods.month(2025, 10); v = sales.valid(s, e, catalog="DanhMuc"); v = v[sales.match(v["Nhóm hàng"], "cà phê")]
 - sales.orders(s, e) -> mỗi đơn đặt trong kỳ một dòng, MỌI trạng thái. Cột: order, date, day, customer, walk_in, staff,
   payment, status ('completed' | 'cancelled' | 'returned' | 'shipping'), amount (tổng thành tiền dòng).
 - Các hàm trả SỐ (không phải DataFrame): sales.revenue(s, e) -> int VND, sales.order_count(s, e) -> int,

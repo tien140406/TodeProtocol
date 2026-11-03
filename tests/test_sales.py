@@ -171,3 +171,19 @@ def test_catalog_that_matches_nothing_raises_a_readable_error():
     t = tables(); t["DM"] = pd.DataFrame({"Mã": ["Z9"], "Nhóm": ["x"]})
     with pytest.raises(ValueError, match="không nối được"):
         Sales(t, PROFILE, AS_OF).valid(*MARCH, catalog="DM")
+
+
+def test_period_passed_twice_as_tuples(s):
+    assert s.revenue(MARCH, MARCH) == 195000 and len(s.orders(MARCH, MARCH)) == 5
+    assert s.valid(MARCH, MARCH, product="Bánh")["amount"].sum() == 90000
+
+
+def test_lines_with_product_codes_get_names_from_the_product_table():
+    ct = pd.DataFrame({"Số": ["A", "B"], "Ngày": pd.to_datetime(["2025-03-01"] * 2), "Mã": ["SP01", "SP02"],
+                       "SL": [3, 1], "Tiền": [30, 10]})
+    sp = pd.DataFrame({"MaHH": ["SP01", "SP02"], "Tên gọi": ["Gỏi ngó sen tôm thịt", "Trà đá"], "ĐVT": ["dĩa", "ly"]})
+    prof = {"lines": {"table": "CT", "order_id": "Số", "product": "Mã", "qty": "SL", "amount": "Tiền"},
+            "date": {"table": "CT", "column": "Ngày"}}
+    s = Sales({"CT": ct, "SP": sp}, prof, AS_OF)
+    assert s.best_sellers(*MARCH, k=1) == ["Gỏi ngó sen tôm thịt"] and s.qty(*MARCH, product="gỏi ngó sen tôm thịt") == 3
+    assert s.qty(*MARCH, product="SP02") == 1

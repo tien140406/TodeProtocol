@@ -193,3 +193,10 @@ def test_schema_summary_lists_every_value_of_small_columns(tmp_path):
     s = schema_summary(load_business(d))
     for v in ["đã xong", "khách hủy", "trả hàng", "Đổi trả", "đang giao", "chờ", "lỗi"]:
         assert v in s
+
+
+def test_true_false_flags_become_booleans(tmp_path):
+    d = make_shop(tmp_path)
+    make_xlsx(d / "Thuoc.xlsx", {"S": [["Mã", "Kê đơn"], ["T1", True], ["T2", "False"], ["T3", None]]})
+    s = load_business(d).tables["Thuoc"].df["Kê đơn"]
+    assert s.tolist()[:2] == [True, False] and s.isna().tolist()[2] and s.astype("boolean").sum() == 1
