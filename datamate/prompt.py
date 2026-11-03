@@ -1,7 +1,7 @@
 """Prompt construction. The system message depends only on the rulebook, so vLLM prefix caching reuses it."""
 from datetime import date
 
-from datamate.linking import EntityHit, normalize_question
+from datamate.linking import EntityHit, normalize_question, shop_words
 from datamate.loader import Business, schema_summary
 from datamate.unanswerable import question_periods
 
@@ -60,7 +60,7 @@ def build_messages(question: str, as_of: date, b: Business, rulebook: str, fewsh
         parts.append("# Cảnh báo từ luật\n" + ", ".join(flags))
     for fs in fewshots:
         parts.append(f"# Ví dụ (shop khác)\nCâu hỏi: {fs['question']}\n```python\n{fs['code']}\n```")
-    norm = normalize_question(question)
+    norm = normalize_question(question, keep=shop_words(b))
     hint = f"\n(đọc là: {norm})" if norm != question.lower().strip() else ""
     if expected_type:
         hint += f"\nKiểu đáp án dự kiến: {expected_type} (đổi nếu câu hỏi rõ ràng cần kiểu khác)"

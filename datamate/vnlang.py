@@ -1,0 +1,92 @@
+"""Vietnamese question normalization: raw-telex decoding, abbreviations/teencode, English shop words.
+
+Built from the 3000 train questions only (never from test questions).
+"""
+import re
+import unicodedata
+
+_TONE = {"s": "́", "f": "̀", "r": "̉", "x": "̃", "j": "̣"}
+_MARKS = [("dd", "đ"), ("uwow", "ươ"), ("uow", "ươ"), ("aa", "â"), ("aw", "ă"), ("ee", "ê"), ("oo", "ô"),
+          ("ow", "ơ"), ("uw", "ư")]
+_ONSETS = ("ngh", "ng", "nh", "ch", "gh", "gi", "kh", "ph", "qu", "th", "tr", "b", "c", "d", "đ", "g", "h", "k",
+           "l", "m", "n", "p", "r", "s", "t", "v", "x")
+_FINALS = ("ch", "ng", "nh", "c", "m", "n", "p", "t", "")
+_CLUSTERS = set("a ă â e ê i o ô ơ u ư y ai ao au ay âu ây eo êu ia iê iu oa oă oe oi ôi ơi ua uâ uê ui uô uơ uy "
+                "ưa ưi ươ ưu yê iêu oai oao oay oeo uây uôi ươi ươu uyê yêu uya".split())
+_HAT = "ăâêôơư"
+_VOW = "aăâeêioôơuưy"
+# tone-only telex ("bans") also hits real non-Vietnamese words; these occur in product names
+_STOP = {"gas", "max", "plus", "kids", "fix", "box", "mix", "tax", "fax", "six", "bus", "yes", "cost", "aa", "air"}
+
+
+def _split(s: str):
+    on = next((o for o in _ONSETS if s.startswith(o) and len(s) > len(o) and s[len(o)] in _VOW), "")
+    rest = s[len(on):]
+    fin = next((f for f in _FINALS if f and rest.endswith(f)), "")
+    nucleus = rest[: len(rest) - len(fin)]
+    return on, nucleus, fin
+
+
+def _place_tone(nucleus: str, fin: str) -> int:
+    hats = [i for i, c in enumerate(nucleus) if c in _HAT]
+    if hats:
+        return hats[-1]
+    if fin or len(nucleus) == 1:
+        return len(nucleus) - 1
+    if nucleus in ("oa", "oe", "uy", "uê"):
+        return 1
+    return 1 if len(nucleus) == 3 else 0
+
+
+def telex_decode(token: str) -> str | None:
+    """'dduwowcj' -> 'được'; None when the token is not raw telex for a Vietnamese syllable."""
+    t = token.lower()
+    if not (t.isascii() and t.isalpha()) or len(t) < 2 or t in _STOP:
+        return None
+    tone = None
+    if t[-1] in _TONE and any(c in "aeiouy" for c in t[:-1]):
+        tone, t = t[-1], t[:-1]
+    s = t
+    for a, b in _MARKS:
+        s = s.replace(a, b)
+    if tone is None and s == t:
+        return None  # plain ascii word: already readable (unaccented Vietnamese, brand, unit)
+    on, nucleus, fin = _split(s)
+    if not nucleus or nucleus not in _CLUSTERS or on + nucleus + fin != s:
+        return None
+    if tone:
+        i = _place_tone(nucleus, fin)
+        nucleus = nucleus[: i + 1] + _TONE[tone] + nucleus[i + 1:]
+    return unicodedata.normalize("NFC", on + nucleus + fin)
+
+
+_ABBR = [(re.compile(p), r) for p, r in [
+    (r"\bdthu\b", "doanh thu"), (r"\bsl\b", "số lượng"), (r"\bsp\b", "sản phẩm"), (r"\bnv\b", "nhân viên"),
+    (r"\b(bn|bnhiu|bnhieu|bao nhiu|bao nhiêu)\b", "bao nhiêu"), (r"(?<!bao )\bnhiêu\b", "bao nhiêu"),
+    (r"\b(đc|dc|đươc)\b", "được"), (r"\btrc\b", "trước"), (r"\bvs\b", "với"), (r"\bz\b", "vậy"),
+    (r"\bj\b", "gì"), (r"\br\b", "rồi"), (r"\b(ko|k|hok|hông|khum)\b(?! ?\d)", "không"),
+    (r"\bth\b(?= (truoc|trước|nay|này|sau|roi|rồi|\d))", "tháng"),
+    (r"\bnhìu\b", "nhiều"), (r"\bnhiu\b", "nhiêu"), (r"\b(hnay|bữa nay|bua nay)\b", "hôm nay"),
+    (r"\b(hqua|bữa qua|bua qua)\b", "hôm qua"), (r"\bntn\b", "như thế nào"),
+    (r"\btm\b", "tiền mặt"), (r"\bck\b", "chuyển khoản"),
+    (r"\btotal\b", "tổng"), (r"\brevenue\b", "doanh thu"), (r"\b(bill|bills)\b", "đơn"),
+    (r"\bbest seller\b", "bán chạy nhất"),
+]]
+_TOKEN = re.compile(r"[^\W\d_]+")
+
+
+def normalize_question(q: str, keep: set[str] | None = None) -> str:
+    """Lowercase NFC text with raw telex decoded and abbreviations expanded; words in `keep` (shop names) untouched."""
+    q = re.sub(r"\s+", " ", unicodedata.normalize("NFC", q).lower()).strip()
+    keep = keep or set()
+
+    def fix(m: re.Match) -> str:
+        w = m.group(0)
+        if w in keep:
+            return w
+        return telex_decode(w) or w
+
+    q = _TOKEN.sub(fix, q)
+    for rx, rep in _ABBR:
+        q = rx.sub(rep, q)
+    return q

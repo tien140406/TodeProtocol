@@ -77,3 +77,9 @@ def test_contract_shows_period_unpacking_and_verbatim_values():
     from datamate.prompt import CONTRACT
     assert "s, e = periods.yesterday(as_of)" in CONTRACT
     assert "nguyên văn" in CONTRACT
+
+
+def test_prompt_normalization_protects_shop_names():
+    b = shop({"So": pd.DataFrame({"Hàng": ["Laf Coffee sữa", "Trà đào", "Bạc xỉu"]})})
+    user = build_messages("doanh thu laf coffee sữa hqua", date(2026, 11, 1), b, "RB", [], [], [])[-1]["content"]
+    assert "laf coffee sữa hôm qua" in user  # 'laf' is a shop word here, not telex for 'là'

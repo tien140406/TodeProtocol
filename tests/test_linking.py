@@ -40,3 +40,48 @@ def test_link_entities_ignores_generic_short_values():
     hits = link_entities("doanh thu trà chanh (m) tháng này bao nhiêu ly", b)
     assert [h.value for h in hits][:1] == ["Trà chanh (M)"]
     assert all(h.value != "ly" for h in hits)
+
+
+import pytest
+from datamate.linking import telex_decode
+
+
+@pytest.mark.parametrize("raw,exp", [
+    ("cuwar", "cửa"), ("cuar", "của"), ("laf", "là"), ("soos", "số"), ("ddown", "đơn"), ("nhieeu", "nhiêu"), ("bans", "bán"),
+    ("naof", "nào"), ("nhaats", "nhất"), ("nawm", "năm"), ("maays", "mấy"), ("ngayf", "ngày"), ("nowj", "nợ"),
+    ("nhaapj", "nhập"), ("huyr", "huỷ"), ("luwowtj", "lượt"), ("thuoocs", "thuốc"), ("dduwowcj", "được"),
+    ("toongr", "tổng"), ("giamr", "giảm"), ("hown", "hơn"), ("vowis", "với"), ("mawtj", "mặt"), ("tawng", "tăng"),
+    ("bieets", "biết"), ("cuoois", "cuối"), ("trowr", "trở"), ("khachs", "khách"), ("thoaij", "thoại")])
+def test_telex_decode(raw, exp):
+    assert telex_decode(raw) == exp
+
+
+@pytest.mark.parametrize("raw", ["gas", "max", "plus", "doanh", "thu", "ban", "x", "s", "tiger", "pomina", "ml", "kg"])
+def test_telex_decode_leaves_real_words(raw):
+    assert telex_decode(raw) is None
+
+
+@pytest.mark.parametrize("q,must", [
+    ("dthu hôm qua cuar cửa hàng laf bn z", ["doanh thu hôm qua của cửa hàng là bao nhiêu"]),
+    ("sp bán dc nhiều nhất tuần rồi là gì", ["sản phẩm bán được nhiều nhất tuần rồi"]),
+    ("e bua qua cua hang ban duoc may don", ["hôm qua"]),
+    ("dthu hqua", ["doanh thu hôm qua"]),
+    ("doanh thu tang hay giam bao nhieu % so vs th truoc", ["so với tháng truoc"]),
+    ("cho hoi thang 11/2025 nha thuoc ban hang k ke don dc bao nhieu tien", ["không ke don được"]),
+    ("dthu hàng hok kê đơn là bn ta", ["không kê đơn là bao nhiêu"]),
+    ("top 5 hàng bán chạy nhất là j", ["là gì"]),
+    ("dthu cac don tra bang tm va ck", ["tiền mặt", "chuyển khoản"]),
+    ("có total mấy mawtj hàng ế", ["tổng", "mặt hàng"]),
+    ("từ tháng 9 qua tháng 10 r tháng 11", ["rồi tháng 11"]),
+    ("tuần rồi dthu ca chiều chênh ca sangs nhiêu %", ["ca sáng", "bao nhiêu %"]),
+])
+def test_normalize_question_full(q, must):
+    n = normalize_question(q)
+    for m in must:
+        assert m in n, (q, n)
+
+
+def test_normalize_keeps_product_names():
+    n = normalize_question("tháng 3 bán bao nhiêu bình gas Petrolimex 12kg, hộp 5 vỉ x 10 viên")
+    assert "gas petrolimex 12kg" in n and "5 vỉ x 10 viên" in n
+    assert "laf" in normalize_question("doanh thu Laf Coffee", keep={"laf"})

@@ -8,20 +8,11 @@ from rapidfuzz import fuzz, process, utils
 
 from datamate.cleaners import norm_key
 from datamate.loader import Business
+from datamate.vnlang import normalize_question, telex_decode  # noqa: F401  (re-exported)
 
 LINK_CUTOFF = 85
 MAX_DISTINCT = 5000
 
-_ABBR = [(re.compile(p), r) for p, r in [
-    (r"\bdthu\b", "doanh thu"), (r"\bsl\b", "số lượng"), (r"\bsp\b", "sản phẩm"),
-    (r"\b(bn|bnhiu|bnhieu|bao nhiu|bao nhiêu)\b", "bao nhiêu"), (r"\b(đc|dc|đươc)\b", "được"),
-    (r"\btrc\b", "trước"), (r"\bvs\b", "với"), (r"\bz\b", "vậy"), (r"\bko\b", "không"),
-    (r"\bnhìu\b", "nhiều"), (r"\bhnay\b", "hôm nay"), (r"\bhqua\b", "hôm qua"), (r"\bntn\b", "như thế nào"),
-    # frequent telex typos seen in questions
-    (r"\btoongr\b", "tổng"), (r"\bdduwowcj\b", "được"), (r"\blaij\b", "lại"), (r"\bheets\b", "hết"),
-    (r"\bhoom\b", "hôm"), (r"\bvaayj\b", "vậy"), (r"\bgiumf\b", "giùm"), (r"\btieenf\b", "tiền"),
-    (r"\bhangf\b", "hàng"), (r"\bthangs\b", "tháng"),
-]]
 _TELEX_MARK = re.compile(r"dd|aa|ee|oo|aw|ow|uw")
 _TELEX_SUBS = [("dd", "d"), ("aa", "a"), ("ee", "e"), ("oo", "o"), ("aw", "a"), ("ow", "o"), ("uw", "u"), ("w", "")]
 
@@ -32,13 +23,6 @@ class EntityHit:
     column: str
     value: str
     score: float
-
-
-def normalize_question(q: str) -> str:
-    q = re.sub(r"\s+", " ", unicodedata.normalize("NFC", q).lower()).strip()
-    for rx, rep in _ABBR:
-        q = rx.sub(rep, q)
-    return q
 
 
 def _fold_token(t: str) -> str:
@@ -91,3 +75,11 @@ def link_entities(q: str, b: Business, top_k: int = 5) -> list[EntityHit]:
             if v not in best or best[v].score < score:
                 best[v] = EntityHit(t, c, v, score)
     return sorted(best.values(), key=lambda h: (-h.score, -len(h.value)))[:top_k]
+
+
+def shop_words(b: Business) -> set[str]:
+    """Lowercase words of the shop's names (products, customers...): protected from telex decoding."""
+    cached = getattr(b, "_shop_words", None)
+    if cached is None:
+        cached = b._shop_words = {w for _, _, v, _ in _index(b) for w in re.findall(r"[^\W\d_]+", unicodedata.normalize("NFC", v.lower()))}
+    return cached
