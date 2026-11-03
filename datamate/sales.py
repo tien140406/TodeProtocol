@@ -3,6 +3,7 @@
 The profile (JSON) says which table/column plays each role; see tests/test_sales.py for the shape.
 All functions take an inclusive date range; records after as_of never count.
 """
+import copy
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 
@@ -27,6 +28,12 @@ class Sales:
         lp = profile["lines"]
         L = tables[lp["table"]]
         if lp.get("order_id"):  # §8: identical lines of one order count once; without orders every row is a sale
+            oid = lp["order_id"]
+            if L[oid].isna().any() and not lp.get("product"):  # order table: id-less rows are totals ('Cộng ngày')
+                L = L[L[oid].notna()]
+            elif L[oid].isna().any():  # flat sheet: continuation lines leave the order id blank (§8)
+                L = L[L[lp["product"]].notna()]  # a line without a product is a subtotal row
+                L = L.assign(**{oid: L[oid].groupby(L["_source"]).ffill() if "_source" in L else L[oid].ffill()})
             L = L.drop_duplicates(subset=[c for c in L.columns if c != "_source"])
         self.L = L
         order = L[lp["order_id"]].astype(str).str.strip() if lp.get("order_id") else L.index.astype(str).to_series(index=L.index)
@@ -45,6 +52,12 @@ class Sales:
         df["status"] = self._status()
         df["bad"] = df["order"].isin(self._excluded_orders())
         df["base_qty"] = self._base_qty(L)
+
+    def at(self, as_of: date) -> "Sales":
+        """Same shop seen on another day: construction does not depend on as_of, only the queries do."""
+        c = copy.copy(self)
+        c.as_of = as_of
+        return c
 
     # ---- construction helpers ----
     def _order_field(self, table: str, col: str) -> pd.Series:
@@ -119,13 +132,20 @@ class Sales:
     def best_sellers(self, s, e, k: int = 1) -> list[str]:
         if not self.has_lines:
             return []
-        g = self.valid(s, e).groupby(["product", "code"], as_index=False)["base_qty"].sum()
-        g = g.sort_values(["base_qty", "code"], ascending=[False, True])  # §9 ties: code ascending
+        v = self.valid(s, e)
+        key = v["code"].map(lambda c: norm_key(c).replace(" ", "")).rename("key")  # one product may be spelled several ways ('Pepsi 330ml' / 'Pepsi 330 ml')
+        g = v.groupby(key).agg(qty=("base_qty", "sum"), code=("code", "first"),
+                               product=("product", lambda x: x.mode().iloc[0]))
+        g = g.sort_values(["qty", "code"], ascending=[False, True])  # §9 ties: code ascending
         return g["product"].head(k).tolist()
 
     def cancel_rate(self, s, e) -> float | None:
         o = self.df[self._in(s, e)].drop_duplicates("order")  # every order placed in the period, any status
         return _half_up((o["status"] == "cancelled").mean() * 100, 2) if len(o) else None
+
+    def cancelled_count(self, s, e) -> int:
+        o = self.df[self._in(s, e)]
+        return int(o.loc[o["status"] == "cancelled", "order"].nunique())
 
     def growth(self, cur: tuple, prev: tuple) -> float | None:
         r0 = self.revenue(*prev)

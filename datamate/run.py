@@ -15,10 +15,13 @@ from datetime import date
 from pathlib import Path
 
 from datamate.agent import Context, attempt, prepare
+from datamate.answer_format import format_answer
+from datamate.direct import route
 from datamate.calibrate import Calibrator
 from datamate.fewshot import load_bank, select_fewshots
 from datamate.llm import LLM, candidate_seed
 from datamate.loader import cache_path, load_all
+from datamate.profile import shop_sales
 from datamate.vote import cluster, decide, features
 
 SAMPLE_TEMPERATURE = 0.7
@@ -64,6 +67,10 @@ def solve(q: dict, ctx: Context, llm, n: int, bank: list[dict], calibrator=None,
     shots = select_fewshots(q["question"], bank, exclude_business=q["business_id"] if exclude_own_shop else None)
     ctx = dataclasses.replace(ctx, fewshots=shots)
     msgs, flags, hits = prepare(q["question"], as_of, ctx)
+    direct = route(q["question"], as_of, ctx.sales.at(as_of)) if ctx.sales is not None and not flags else None
+    if direct:  # plain core question answered by the rulebook library: 97.8% precise on train, no LLM call
+        final = format_answer(direct["type"], direct["answer"]) or {"type": "abstain"}
+        return final, {"id": q["id"], "final": final, "route": "direct", "seconds": round(time.time() - t0, 2)}
 
     def run(i):
         return attempt(q["question"], as_of, ctx, llm, candidate_seed(q["id"], i), 0.0 if i == 0 else SAMPLE_TEMPERATURE, msgs)
@@ -105,6 +112,17 @@ def main(data_dir: Path, result_dir: Path, budget_seconds: float, llms: list, n_
         else:
             ctxs[b] = Context(res, cache_path(data_dir / "data" / b, cache_dir), data_dir / "calendar.csv", rulebook)
     server = {b: llms[i % len(llms)] for i, b in enumerate(shops)}  # fixed shop -> server assignment
+
+    def profile(b):
+        try:
+            s, probs = shop_sales(ctxs[b].business, server[b], cache_dir / "profiles" / f"{ctxs[b].pkl.stem}.json", date.today())
+        except Exception as e:  # e.g. the server dropped the call: this shop just keeps the LLM path
+            s, probs = None, [f"{type(e).__name__}: {e}"]
+        ctxs[b] = dataclasses.replace(ctxs[b], sales=s)
+        print(f"profile {b}: {'OK' if s is not None else 'LLM path only: ' + ' | '.join(probs)}", flush=True)
+
+    with ThreadPoolExecutor(workers_per_llm * len(llms)) as ex:  # one LLM call (+ repairs) per shop
+        list(ex.map(profile, [b for b in shops if b in ctxs]))
     budget = Budget(budget_seconds - (time.monotonic() - t_start), len(todo), n_candidates,
                     parallel=workers_per_llm * len(llms))
 

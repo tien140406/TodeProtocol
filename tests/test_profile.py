@@ -70,3 +70,56 @@ def test_normalize_hoists_nested_roles_and_infers_orders_join():
     assert p["date"] == {"table": "don_hang", "column": "Ngay"}
     assert p["orders"] == {"table": "don_hang", "order_id": "Ma chung tu"}
     assert validate_profile(p, two_table_biz()) == []
+
+
+def test_normalize_restores_table_prefix_and_drops_factorless_units():
+    from datamate.profile import normalize_profile
+    b = shop({"Bao__So": biz().tables["So"].df, "DM": pd.DataFrame({"Hàng": ["a"], "ĐVT": ["hộp"]})})
+    raw = json.loads(json.dumps(GOOD))
+    for r in ("lines", "date", "status"):
+        raw[r]["table"] = "So"
+    raw["lines"]["base_qty"] = "SL"
+    raw["units"] = {"table": "DM", "product": "Hàng", "unit": "ĐVT", "factor": None}
+    p = normalize_profile(raw, b)
+    assert p["lines"]["table"] == "Bao__So" and p["units"] is None and validate_profile(p, b) == []
+
+
+def test_feedback_names_the_table_that_has_a_misplaced_column_and_flags_missing_amount():
+    b = shop({"So": biz().tables["So"].df, "Khac": pd.DataFrame({"x": [1]})})
+    bad = json.loads(json.dumps(GOOD)); bad["date"]["table"] = "Khac"; bad["lines"]["amount"] = None
+    probs = " | ".join(validate_profile(bad, b))
+    assert "có ở bảng ['So']" in probs and "chưa chọn cột" in probs
+
+
+def test_normalize_moves_order_role_to_the_orders_table_that_has_the_column():
+    from datamate.profile import normalize_profile
+    ct = pd.DataFrame({"Ma don": ["A", "A", "B"], "SP": ["x", "y", "x"], "SL": [1, 2, 1], "Tien": [10, 20, 10]})
+    dh = pd.DataFrame({"Ma don": ["A", "B"], "Ngay": pd.to_datetime(["2025-03-01", "2025-03-02"])})
+    quy = pd.DataFrame({"Ma don": ["A", "A", "B"], "Ngay": pd.to_datetime(["2025-03-01"] * 3)})  # payments: not unique
+    b = shop({"ct": ct, "dh": dh, "quy": quy})
+    raw = {"lines": {"table": "ct", "order_id": "Ma don", "product": "SP", "qty": "SL", "amount": "Tien"},
+           "date": {"table": "ct", "column": "Ngay"}}
+    p = normalize_profile(raw, b)
+    assert p["date"]["table"] == "dh" and p["orders"] == {"table": "dh", "order_id": "Ma don"}
+    assert validate_profile(p, b) == []
+
+
+def test_validator_flags_a_forgotten_status_column():
+    p = json.loads(json.dumps(GOOD)); p["status"] = None
+    assert not any(m.startswith("status: null") for m in validate_profile(p, biz()))  # 'TT' is not a status name
+    so = biz().tables["So"].df.rename(columns={"TT": "Trạng thái"})
+    p["date"]["table"] = p["lines"]["table"] = "So"
+    assert any(m.startswith("status: null") for m in validate_profile(p, shop({"So": so})))
+
+
+def test_normalize_fills_order_amount_and_status_column_by_rulebook_names():
+    from datamate.profile import normalize_profile
+    hd = pd.DataFrame({"Mã bill": ["A", "B"], "Ngày": pd.to_datetime(["2025-03-01"] * 2), "Status": ["ok", "hủy"],
+                       "Tien hang": [100, 50], "TongTien": [110, 55]})
+    b = shop({"hd": hd})
+    raw = {"lines": {"table": "hd", "order_id": "Mã bill", "product": None, "qty": None, "amount": None},
+           "date": {"table": "hd", "column": "Ngày"}, "status": {"table": "hd", "column": "Ngày", "cancelled": ["hủy"]}}
+    p = normalize_profile(raw, b)
+    assert p["lines"]["amount"] == "Tien hang" and p["status"]["column"] == "Status"
+    assert p["status"]["cancelled"] == ["hủy"]
+    assert any("chưa xếp nhóm" in m and "ok" in m for m in validate_profile(p, b))  # left for the model to classify

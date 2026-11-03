@@ -2,11 +2,14 @@
 import json
 import re
 
+from datetime import date
+from pathlib import Path
+
 import pandas as pd
 
 from datamate.cleaners import norm_key
 from datamate.loader import Business, schema_summary
-from datamate.sales import CATEGORIES
+from datamate.sales import CATEGORIES, Sales
 
 MAX_ROUNDS = 3
 JOIN_MIN = 0.9
@@ -29,7 +32,8 @@ INSTRUCTIONS = """Bạn lập HỒ SƠ BÁN HÀNG cho một cửa hàng: cho bi�
 }
 Không có cột mã đơn (sổ ghi mỗi dòng một lần bán) thì "order_id": null. Không có bảng dòng hàng (chỉ có bảng đơn)
 thì "lines" là bảng đơn với "product": null, "qty": null, "amount": cột tiền hàng của đơn (chưa VAT, chưa phí giao).
-Quy tắc: tên bảng, tên cột phải chép NGUYÊN VĂN từ danh sách. Mọi giá trị trạng thái đã liệt kê phải được xếp vào đúng một nhóm,
+Trạng thái nghĩa là đơn không thành (không giao được, giao thất bại, khách không nhận, bom hàng) xếp vào "cancelled".
+Quy tắc: tên bảng, tên cột phải chép NGUYÊN VĂN từ danh sách (cả tiền tố như "Bao_cao__"). Mọi giá trị trạng thái đã liệt kê phải được xếp vào đúng một nhóm,
 chép nguyên văn. Các vai cấp đơn (date, status, customer, staff, payment) chỉ được nằm ở bảng dòng hàng hoặc bảng orders."""
 
 
@@ -38,8 +42,14 @@ def _col(b: Business, table: str | None, col: str | None, role: str, problems: l
         problems.append(f"{role}: bảng '{table}' không tồn tại")
         return None
     df = b.tables[table].df
+    if not col:
+        nums = [c for c in df.columns if pd.api.types.is_numeric_dtype(df[c])]
+        problems.append(f"{role}: chưa chọn cột trong bảng '{table}' (các cột số: {nums})")
+        return None
     if col not in df.columns:
-        problems.append(f"{role}: cột '{col}' không có trong bảng '{table}'")
+        elsewhere = [k for k, t in b.tables.items() if col in t.df.columns]
+        hint = f"; cột này có ở bảng {elsewhere}" if elsewhere else ""
+        problems.append(f"{role}: cột '{col}' không có trong bảng '{table}'{hint}")
         return None
     return df[col]
 
@@ -77,6 +87,11 @@ def validate_profile(p: dict, b: Business) -> list[str]:
         elif spec and role != "date":
             _col(b, spec.get("table"), spec.get(key), role, probs)
     st = p.get("status")
+    if not st:  # a forgotten status column silently counts cancelled orders as revenue
+        for tb in order_tables & set(b.tables):
+            cols = [c for c in b.tables[tb].df.columns if re.search(r"trang thai|tinh trang|status", norm_key(c))]
+            if cols:
+                probs.append(f"status: null nhưng bảng '{tb}' có cột {cols}: khai báo status và xếp nhóm mọi giá trị")
     if st:
         s = _col(b, st.get("table"), st.get("column"), "status", [])
         if s is not None:
@@ -100,6 +115,14 @@ ORDER_ROLES = ("date", "status", "customer", "staff", "payment")
 def normalize_profile(p: dict, b: Business) -> dict:
     """Fix structure the model gets wrong but code can infer: nested roles, missing orders join."""
     p = json.loads(json.dumps(p))
+    for spec in p.values():  # 'So_chi_tiet' for 'Bao_cao__So_chi_tiet': the model drops the file prefix
+        if isinstance(spec, dict) and spec.get("table") and spec["table"] not in b.tables:
+            alt = [k for k in b.tables if k.endswith("__" + spec["table"])]
+            if len(alt) == 1:
+                spec["table"] = alt[0]
+    u, lines = p.get("units"), p.get("lines") or {}
+    if u and not all(u.get(k) for k in ("product", "unit", "factor")) and lines.get("base_qty"):
+        p["units"] = None  # base quantities already on the lines; a factor-less unit list adds nothing
     if not p.get("lines") and p.get("orders"):  # order-level table only
         p["lines"] = {"table": p["orders"]["table"], "order_id": p["orders"]["order_id"], "product": None, "qty": None,
                       "amount": p["orders"].get("amount")}
@@ -111,6 +134,22 @@ def normalize_profile(p: dict, b: Business) -> dict:
             p[role] = p.get(role) or nested
         elif role in lp and lp[role] is None:
             lp.pop(role)
+    for r in ORDER_ROLES:  # role column named right but put on the lines table: move it to the orders table holding it
+        spec, key = p.get(r), ("name" if r in ("customer", "staff") else "column")
+        if isinstance(spec, dict) and spec.get("table") in b.tables and spec.get(key)                 and spec[key] not in b.tables[spec["table"]].df.columns:
+            t = _orders_table_with(b, lp, spec[key])
+            if t:
+                spec["table"] = t
+    if lp.get("table") in b.tables and not lp.get("product") and not lp.get("amount"):
+        lp["amount"] = _named(b.tables[lp["table"]].df, _AMOUNT_NAMES)  # rulebook: 'tiền hàng' of an order = revenue
+    st = p.get("status") or {}
+    if not _named_like(st.get("column"), _STATUS_NAMES):  # the model often forgets status or names another column
+        order_tables = [lp.get("table"), (p.get("orders") or {}).get("table")]
+        found = [(tb, c) for tb in order_tables if tb in b.tables
+                 for c in [_named(b.tables[tb].df, _STATUS_NAMES)] if c]
+        if len(found) == 1:  # values left unclassified are fed back to the model by the validator
+            p["status"] = {"table": found[0][0], "column": found[0][1],
+                           **{c: st.get(c, []) for c in ("cancelled", "returned", "shipping", "completed")}}
     others = {(p.get(r) or {}).get("table") for r in ORDER_ROLES} - {None, lp.get("table")}
     if len(others) == 1 and lp.get("order_id") and lp.get("table") in b.tables:
         t = others.pop()
@@ -121,6 +160,31 @@ def normalize_profile(p: dict, b: Business) -> dict:
             if best[1] >= JOIN_MIN:
                 p["orders"] = {"table": t, "order_id": best[0]}
     return p
+
+
+_AMOUNT_NAMES = ("tien hang", "tong tien hang", "tien ban", "thanh tien", "doanh thu")
+_STATUS_NAMES = ("trang thai", "tinh trang", "status", "trang thai don", "trang thai don hang", "tinh trang don")
+
+
+def _named_like(col, names) -> bool:
+    return bool(col) and norm_key(col).replace("_", " ") in names
+
+
+def _named(df: pd.DataFrame, names) -> str | None:
+    """First column (in `names` order) whose normalized name is one of `names`."""
+    by = {norm_key(c).replace("_", " "): c for c in df.columns}
+    return next((by[n] for n in names if n in by), None)
+
+
+def _orders_table_with(b: Business, lp: dict, col: str) -> str | None:
+    """The one table that has `col` and one row per order of the lines table (same order-id column name)."""
+    oid, lt = lp.get("order_id"), lp.get("table")
+    if not oid or lt not in b.tables or oid not in b.tables[lt].df.columns:
+        return None
+    ids = set(b.tables[lt].df[oid].dropna().astype(str).str.strip())
+    found = [k for k, tb in b.tables.items() if k != lt and col in tb.df.columns and oid in tb.df.columns
+             and tb.df[oid].is_unique and tb.df[oid].astype(str).str.strip().isin(ids).mean() >= JOIN_MIN]
+    return found[0] if len(found) == 1 else None
 
 
 def _extract_json(reply: str) -> dict | None:
@@ -147,3 +211,20 @@ def build_profile(b: Business, llm, seed: int = 0) -> tuple[dict | None, list[st
         msgs += [{"role": "assistant", "content": reply},
                  {"role": "user", "content": "Hồ sơ còn lỗi:\n- " + "\n- ".join(probs) + "\nSửa và trả lại đúng MỘT khối ```json."}]
     return best, best_probs
+
+
+def shop_sales(b: Business, llm, cache_file: Path, as_of: date) -> tuple[Sales | None, list[str]]:
+    """Profile (cached per shop) -> Sales, or None when the profile does not validate or the library rejects it."""
+    if cache_file.exists():
+        saved = json.loads(cache_file.read_text(encoding="utf-8"))
+        prof, probs = saved["profile"], saved["problems"]
+    else:
+        prof, probs = build_profile(b, llm)
+        cache_file.parent.mkdir(parents=True, exist_ok=True)
+        cache_file.write_text(json.dumps({"profile": prof, "problems": probs}, ensure_ascii=False), encoding="utf-8")
+    if not prof or probs:
+        return None, probs or ["không có hồ sơ"]
+    try:
+        return Sales({k: t.df for k, t in b.tables.items()}, prof, as_of), []
+    except Exception as e:  # a profile that passed validation can still trip the library: fall back to the LLM path
+        return None, [f"Sales: {type(e).__name__}: {e}"]

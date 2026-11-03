@@ -61,7 +61,13 @@ def parse_number(x) -> float | None:
     if v is None:
         return None
     suffix = suffix.strip()
-    if suffix in _MULT:
+    m = re.fullmatch(r"(tr|triệu|trieu|củ|k)\s*(\d+)\s*(đ|d|vnd|vnđ)?", suffix)
+    if m:  # '1tr440' = 1.440.000, '1tr5' = 1.500.000, '2k5' = 2.500: the digits are the fraction of the unit
+        v = (v + int(m[2]) / 10 ** len(m[2])) * _MULT[m[1]]
+    elif suffix in _MULT:
+        b = body.rstrip(".,")
+        if len(re.findall(r"[.,]", b)) == 1:  # '3,185tr' = 3.185.000: before a unit word one separator is decimal
+            v = float(re.sub(r"[.,]", ".", b))
         v *= _MULT[suffix]
     elif suffix and suffix not in _CURRENCY and not suffix[0].isalpha():
         return None  # e.g. '2025-07-01', '12/05'

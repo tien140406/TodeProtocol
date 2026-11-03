@@ -109,3 +109,29 @@ def test_order_level_table_only():
             "status": {"table": "HD", "column": "TT", "cancelled": ["huy"], "returned": [], "shipping": [], "completed": ["ok"]}}
     s = Sales({"HD": hd}, prof, AS_OF)
     assert s.revenue(*MARCH) == 170 and s.order_count(*MARCH) == 2 and s.best_sellers(*MARCH) == []
+
+
+def test_blank_order_id_on_continuation_lines_belongs_to_the_order_above():
+    so = pd.DataFrame({"Mã": ["A", None, "B", None], "Ngày": pd.to_datetime(["2025-03-01", None, "2025-03-02", None]),
+                       "Hàng": ["x", "y", "x", "y"], "SL": [1, 1, 1, 1], "Tiền": [10, 5, 10, 5],
+                       "_source": ["f|T03"] * 4})
+    prof = {"lines": {"table": "So", "order_id": "Mã", "product": "Hàng", "qty": "SL", "amount": "Tiền"},
+            "date": {"table": "So", "column": "Ngày"}}
+    s = Sales({"So": so}, prof, AS_OF)
+    assert s.revenue(*MARCH) == 30 and s.order_count(*MARCH) == 2  # identical 'y' lines are in different orders
+
+
+def test_best_sellers_merge_spellings_of_one_product():
+    so = pd.DataFrame({"Mã": ["A", "B", "C", "D"], "Ngày": pd.to_datetime(["2025-03-01"] * 4),
+                       "Hàng": ["Pepsi 330ml", "PEPSI 330 ml", "Coca", "Pepsi 330ml"], "SL": [1, 2, 3, 1], "Tiền": [1] * 4})
+    prof = {"lines": {"table": "So", "order_id": "Mã", "product": "Hàng", "qty": "SL", "amount": "Tiền"},
+            "date": {"table": "So", "column": "Ngày"}}
+    assert Sales({"So": so}, prof, AS_OF).best_sellers(*MARCH, k=2) == ["Pepsi 330ml", "Coca"]
+
+
+def test_total_rows_without_order_id_are_not_orders():
+    hd = pd.DataFrame({"Mã": ["A", "B", None], "Ngày": pd.to_datetime(["2025-03-01", "2025-03-01", None]),
+                       "Tiền": [100, 50, 150], "Ghi": [None, None, "Cộng ngày 01/03/2025"]})
+    prof = {"lines": {"table": "HD", "order_id": "Mã", "product": None, "qty": None, "amount": "Tiền"},
+            "date": {"table": "HD", "column": "Ngày"}}
+    assert Sales({"HD": hd}, prof, AS_OF).revenue(*MARCH) == 150

@@ -262,6 +262,8 @@ def cache_path(path: Path, cache_dir: Path) -> Path:
     import hashlib
 
     sig = "|".join(f"{f.name}:{f.stat().st_size}:{f.stat().st_mtime_ns}" for f in sorted(Path(path).iterdir()) if f.is_file())
+    here = Path(__file__).parent  # a parser change must invalidate the cache too
+    sig += "|" + "".join((here / m).read_text(encoding="utf-8") for m in ("loader.py", "cleaners.py"))
     return Path(cache_dir) / f"{Path(path).name}-{hashlib.sha1(sig.encode()).hexdigest()[:12]}.pkl"
 
 

@@ -25,6 +25,7 @@ class Context:
     calendar: Path
     rulebook: str
     fewshots: list[dict] = field(default_factory=list)
+    sales: object = None  # datamate.sales.Sales when the shop's profile validated; enables the deterministic path
 
 
 @dataclass

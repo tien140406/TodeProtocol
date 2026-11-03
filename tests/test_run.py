@@ -110,6 +110,8 @@ class SeedLLM:
         self.disagree, self.calls, self.prompts = disagree, 0, []
 
     def complete(self, messages, seed, temperature, max_tokens=2048):
+        if "HỒ SƠ BÁN HÀNG" in messages[0]["content"]:  # per-shop profile, not a question candidate
+            return "không có"
         self.calls += 1
         self.prompts.append(messages[-1]["content"])
         if "BOOM" in messages[-1]["content"]:
@@ -140,3 +142,27 @@ def test_fewshots_from_own_shop_are_excluded_on_train(tmp_path):
     llm2 = SeedLLM(disagree=False)
     main(split, tmp_path / "r2", 3600, [llm2], 1, tmp_path / "c", fewshot_path=bank)
     assert any("OWN-SHOP-CODE" in p for p in llm2.prompts)
+
+
+class ProfileLLM(SeedLLM):
+    """Returns a valid profile for the profile prompt; question candidates answer 7."""
+    PROFILE = {"lines": {"table": "so", "order_id": None, "product": None, "qty": None, "amount": "Tiền"},
+               "date": {"table": "so", "column": "Ngày"}}
+
+    def complete(self, messages, seed, temperature, max_tokens=2048):
+        if "HỒ SƠ BÁN HÀNG" in messages[0]["content"]:
+            return "```json\n" + json.dumps(self.PROFILE, ensure_ascii=False) + "\n```"
+        return super().complete(messages, seed, temperature, max_tokens)
+
+
+def test_plain_revenue_question_takes_the_deterministic_path(tmp_path):
+    split = make_split(tmp_path)
+    qs = [{"id": "q1", "business_id": "biz_a", "question": "doanh thu tháng 3/2025 là bao nhiêu", "as_of_date": "2025-03-31"},
+          {"id": "q2", "business_id": "biz_a", "question": "tổng tiền", "as_of_date": "2025-03-31"}]
+    (split / "questions.jsonl").write_text("".join(json.dumps(q, ensure_ascii=False) + "\n" for q in qs), encoding="utf-8")
+    llm = ProfileLLM(disagree=False)
+    main(split, tmp_path / "r", 3600, [llm], n_candidates=1, cache_dir=tmp_path / "c")
+    rows = {r["id"]: r for r in map(json.loads, (tmp_path / "r" / "submission.jsonl").read_text(encoding="utf-8").splitlines())}
+    assert rows["q1"] == {"id": "q1", "type": "number", "answer": 3500}  # library, not the model's 7
+    assert rows["q2"]["answer"] == 7 and llm.calls == 1  # unrecognized wording still goes to the model
+    assert json.loads((tmp_path / "r" / "logs" / "q1.json").read_text(encoding="utf-8"))["route"] == "direct"
