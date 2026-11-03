@@ -4,6 +4,7 @@ usage: uv run python scripts/eval_train.py --split data/train --sample 300 --see
          --base-url http://127.0.0.1:8080/v1 --model qwen --out result/eval_v0
 """
 import argparse
+import dataclasses
 import json
 import random
 import sys
@@ -18,6 +19,7 @@ from datamate.fewshot import load_bank
 from datamate.llm import LLM
 from datamate.run import solve as run_solve
 from datamate.loader import cache_path, load_all
+from datamate.profile import shop_sales
 from datamate.scorer import score_file
 
 CACHE = Path(".cache/businesses")
@@ -59,6 +61,10 @@ def main() -> None:
     loaded = load_all([a.split / "data" / b for b in shops], CACHE)
     ctxs = {b: Context(loaded[b], cache_path(a.split / "data" / b, CACHE), a.split / "calendar.csv", rulebook) for b in shops}
     llm = LLM(a.base_url, a.model)
+    for b in shops:  # same deterministic path as the submission (profiles cached like run.main does)
+        s, probs = shop_sales(ctxs[b].business, llm, CACHE / "profiles" / f"{ctxs[b].pkl.stem}.json", date.today())
+        ctxs[b] = dataclasses.replace(ctxs[b], sales=s)
+        print(f"profile {b}: {'OK' if s is not None else ' | '.join(probs)}", flush=True)
     bank = load_bank(a.fewshot)
 
     def solve(q):
