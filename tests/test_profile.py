@@ -52,3 +52,21 @@ def test_build_profile_repairs_after_feedback():
 def test_build_profile_returns_none_when_no_json():
     prof, probs = build_profile(biz(), FakeLLM(["không biết", "không biết", "không biết"]))
     assert prof is None and probs
+
+
+def two_table_biz():
+    ct = pd.DataFrame({"Ma don": ["A", "A", "B"], "SP": ["x", "y", "x"], "SL": [1, 2, 1], "Tien": [10, 20, 10]})
+    dh = pd.DataFrame({"Ma chung tu": ["A", "B"], "Ngay": pd.to_datetime(["2025-03-01", "2025-03-02"]), "TT": ["ok", "huy"]})
+    return shop({"chi_tiet": ct, "don_hang": dh})
+
+
+def test_normalize_hoists_nested_roles_and_infers_orders_join():
+    from datamate.profile import normalize_profile
+    raw = {"lines": {"table": "chi_tiet", "order_id": "Ma don", "product": "SP", "qty": "SL", "amount": "Tien",
+                     "date": {"table": "don_hang", "column": "Ngay"},
+                     "status": {"table": "don_hang", "column": "TT", "cancelled": ["huy"], "completed": ["ok"]}},
+           "orders": None, "date": None, "status": None}
+    p = normalize_profile(raw, two_table_biz())
+    assert p["date"] == {"table": "don_hang", "column": "Ngay"}
+    assert p["orders"] == {"table": "don_hang", "order_id": "Ma chung tu"}
+    assert validate_profile(p, two_table_biz()) == []

@@ -27,6 +27,8 @@ INSTRUCTIONS = """Bạn lập HỒ SƠ BÁN HÀNG cho một cửa hàng: cho bi�
   "payment": null hoặc {"table": ..., "column": <cột hình thức thanh toán>},
   "units":   null hoặc {"table": <bảng quy đổi đơn vị>, "product": <cột tên hàng>, "unit": <cột đơn vị lớn>, "factor": <cột hệ số>}
 }
+Không có cột mã đơn (sổ ghi mỗi dòng một lần bán) thì "order_id": null. Không có bảng dòng hàng (chỉ có bảng đơn)
+thì "lines" là bảng đơn với "product": null, "qty": null, "amount": cột tiền hàng của đơn (chưa VAT, chưa phí giao).
 Quy tắc: tên bảng, tên cột phải chép NGUYÊN VĂN từ danh sách. Mọi giá trị trạng thái đã liệt kê phải được xếp vào đúng một nhóm,
 chép nguyên văn. Các vai cấp đơn (date, status, customer, staff, payment) chỉ được nằm ở bảng dòng hàng hoặc bảng orders."""
 
@@ -47,6 +49,8 @@ def validate_profile(p: dict, b: Business) -> list[str]:
     lp = p.get("lines") or {}
     lt = lp.get("table")
     for k in ("order_id", "product", "qty", "amount"):
+        if k != "amount" and not lp.get(k):  # optional: no order id (one row = one sale), order-level table only
+            continue
         s = _col(b, lt, lp.get(k), f"lines.{k}", probs)
         if s is not None and k in ("qty", "amount") and not pd.api.types.is_numeric_dtype(s):
             probs.append(f"lines.{k}: cột '{lp[k]}' không phải số")
@@ -90,6 +94,35 @@ def validate_profile(p: dict, b: Business) -> list[str]:
     return probs
 
 
+ORDER_ROLES = ("date", "status", "customer", "staff", "payment")
+
+
+def normalize_profile(p: dict, b: Business) -> dict:
+    """Fix structure the model gets wrong but code can infer: nested roles, missing orders join."""
+    p = json.loads(json.dumps(p))
+    if not p.get("lines") and p.get("orders"):  # order-level table only
+        p["lines"] = {"table": p["orders"]["table"], "order_id": p["orders"]["order_id"], "product": None, "qty": None,
+                      "amount": p["orders"].get("amount")}
+        p["orders"] = None
+    lp = p.get("lines") or {}
+    for role in (*ORDER_ROLES, "returns", "units", "orders"):
+        if isinstance(lp.get(role), dict):
+            nested = lp.pop(role)
+            p[role] = p.get(role) or nested
+        elif role in lp and lp[role] is None:
+            lp.pop(role)
+    others = {(p.get(r) or {}).get("table") for r in ORDER_ROLES} - {None, lp.get("table")}
+    if len(others) == 1 and lp.get("order_id") and lp.get("table") in b.tables:
+        t = others.pop()
+        if t in b.tables and (p.get("orders") or {}).get("table") != t:
+            ids = set(b.tables[lp["table"]].df[lp["order_id"]].astype(str).str.strip())
+            best = max(((c, b.tables[t].df[c].astype(str).str.strip().isin(ids).mean()) for c in b.tables[t].df.columns
+                        if c != "_source"), key=lambda x: x[1], default=(None, 0))
+            if best[1] >= JOIN_MIN:
+                p["orders"] = {"table": t, "order_id": best[0]}
+    return p
+
+
 def _extract_json(reply: str) -> dict | None:
     m = re.search(r"```(?:json)?\s*(\{.*\})\s*```", reply, re.S) or re.search(r"(\{.*\})", reply, re.S)
     try:
@@ -105,6 +138,7 @@ def build_profile(b: Business, llm, seed: int = 0) -> tuple[dict | None, list[st
     for r in range(MAX_ROUNDS):
         reply = llm.complete(msgs, seed=seed + r, temperature=0.0, max_tokens=3000)
         prof = _extract_json(reply)
+        prof = normalize_profile(prof, b) if prof else None
         probs = validate_profile(prof, b) if prof else ["không đọc được JSON hồ sơ"]
         if prof and (best is None or len(probs) < len(best_probs)):
             best, best_probs = prof, probs

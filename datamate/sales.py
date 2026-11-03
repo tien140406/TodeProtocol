@@ -26,12 +26,15 @@ class Sales:
         self.p, self.as_of = profile, as_of
         lp = profile["lines"]
         L = tables[lp["table"]]
-        L = L.drop_duplicates(subset=[c for c in L.columns if c != "_source"])  # §8: identical lines of one order
+        if lp.get("order_id"):  # §8: identical lines of one order count once; without orders every row is a sale
+            L = L.drop_duplicates(subset=[c for c in L.columns if c != "_source"])
         self.L = L
-        df = pd.DataFrame({"order": L[lp["order_id"]].astype(str).str.strip(), "product": L[lp["product"]],
-                           "qty": pd.to_numeric(L[lp["qty"]], errors="coerce").fillna(0),
+        order = L[lp["order_id"]].astype(str).str.strip() if lp.get("order_id") else L.index.astype(str).to_series(index=L.index)
+        df = pd.DataFrame({"order": order, "product": L[lp["product"]] if lp.get("product") else None,
+                           "qty": pd.to_numeric(L[lp["qty"]], errors="coerce").fillna(0) if lp.get("qty") else 0,
                            "amount": pd.to_numeric(L[lp["amount"]], errors="coerce").fillna(0)}, index=L.index)
         df["code"] = L[lp["product_code"]] if lp.get("product_code") else df["product"]
+        self.has_lines = bool(lp.get("product"))
         self.df = df
         self._tables, self._lines_table = tables, lp["table"]
         df["date"] = pd.to_datetime(self._order_field(profile["date"]["table"], profile["date"]["column"]), errors="coerce")
@@ -73,6 +76,8 @@ class Sales:
 
     def _base_qty(self, L: pd.DataFrame) -> pd.Series:
         lp, df = self.p["lines"], self.df
+        if not lp.get("qty"):
+            return df["qty"]
         if lp.get("base_qty"):
             return pd.to_numeric(L[lp["base_qty"]], errors="coerce").fillna(df["qty"])
         u = self.p.get("units")
@@ -112,6 +117,8 @@ class Sales:
         return int(q) if float(q).is_integer() else float(q)
 
     def best_sellers(self, s, e, k: int = 1) -> list[str]:
+        if not self.has_lines:
+            return []
         g = self.valid(s, e).groupby(["product", "code"], as_index=False)["base_qty"].sum()
         g = g.sort_values(["base_qty", "code"], ascending=[False, True])  # §9 ties: code ascending
         return g["product"].head(k).tolist()

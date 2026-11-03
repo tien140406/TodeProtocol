@@ -90,3 +90,22 @@ def test_order_level_table_joined_by_order_id():
             "status": {"table": "O", "column": "tt", "cancelled": ["huy"], "returned": [], "shipping": [], "completed": ["ok"]}}
     s = Sales({"L": lines, "O": orders}, prof, AS_OF)
     assert s.revenue(*MARCH) == 30 and s.order_count(*MARCH) == 1
+
+
+def test_no_order_id_means_each_row_is_one_record():
+    so = pd.DataFrame({"Ngày": pd.to_datetime(["2025-03-01", "2025-03-01", "2025-03-02"]), "Hàng": ["a", "a", "b"],
+                       "SL": [1, 1, 2], "Tiền": [10, 10, 30]})
+    prof = {"lines": {"table": "So", "order_id": None, "product": "Hàng", "qty": "SL", "amount": "Tiền"},
+            "date": {"table": "So", "column": "Ngày"}}
+    s = Sales({"So": so}, prof, AS_OF)
+    assert s.revenue(*MARCH) == 50 and s.order_count(*MARCH) == 3  # identical rows are two sales here (§8)
+
+
+def test_order_level_table_only():
+    hd = pd.DataFrame({"Mã": ["A", "B", "C"], "Ngày": pd.to_datetime(["2025-03-01"] * 3), "TT": ["ok", "huy", "ok"],
+                       "Tiền hàng": [100, 50, 70]})
+    prof = {"lines": {"table": "HD", "order_id": "Mã", "product": None, "qty": None, "amount": "Tiền hàng"},
+            "date": {"table": "HD", "column": "Ngày"},
+            "status": {"table": "HD", "column": "TT", "cancelled": ["huy"], "returned": [], "shipping": [], "completed": ["ok"]}}
+    s = Sales({"HD": hd}, prof, AS_OF)
+    assert s.revenue(*MARCH) == 170 and s.order_count(*MARCH) == 2 and s.best_sellers(*MARCH) == []
