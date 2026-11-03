@@ -4,7 +4,8 @@ The profile (JSON) says which table/column plays each role; see tests/test_sales
 All functions take an inclusive date range; records after as_of never count.
 """
 import copy
-from datetime import date
+import functools
+from datetime import date, datetime
 from decimal import ROUND_HALF_UP, Decimal
 
 import pandas as pd
@@ -20,6 +21,30 @@ def _half_up(x: float, places: int = 0) -> float:
 
 def _money(x: float) -> int:
     return int(_half_up(x))
+
+
+def _as_date(x):
+    if isinstance(x, str):
+        return date.fromisoformat(x[:10])
+    if isinstance(x, (pd.Timestamp, datetime)):
+        return x.date()
+    return x
+
+
+def _period(pos: int = 0):
+    """Let model code pass a period as written in the prompt: f((s, e)), f(s, e), f(day), Timestamps or ISO strings."""
+    def deco(f):
+        @functools.wraps(f)
+        def w(self, *a, **kw):
+            a = list(a)
+            if len(a) > pos and isinstance(a[pos], (tuple, list)) and len(a[pos]) == 2:
+                a[pos:pos + 1] = list(a[pos])
+            elif len(a) == pos + 1 and "e" not in kw:
+                a.append(a[pos])  # a single day
+            a[pos:pos + 2] = [_as_date(x) for x in a[pos:pos + 2]]
+            return f(self, *a, **kw)
+        return w
+    return deco
 
 
 class Sales:
@@ -113,10 +138,12 @@ class Sales:
         m = d.notna() & (d <= min(e, self.as_of))
         return m & (d >= s) if s else m
 
+    @_period()
     def valid(self, s: date | None, e: date) -> pd.DataFrame:
         """Lines of orders that count as revenue (§1): not cancelled, not returned, ordered in the period."""
         return self.df[self._in(s, e) & ~self.df["bad"]]
 
+    @_period()
     def orders(self, s: date | None, e: date) -> pd.DataFrame:
         """One row per order placed in the period, any status, with its line total."""
         d = self.df[self._in(s, e)]
@@ -124,16 +151,20 @@ class Sales:
         cols = ["date", "day", "customer", "walk_in", "staff", "payment", "status"]
         return first[cols].assign(amount=d.groupby("order")["amount"].sum()).reset_index()
 
+    @_period()
     def revenue(self, s, e) -> int:
         return _money(self.valid(s, e)["amount"].sum())
 
+    @_period()
     def order_count(self, s, e) -> int:
         return int(self.valid(s, e)["order"].nunique())
 
+    @_period()
     def avg_order_value(self, s, e) -> int | None:
         n = self.order_count(s, e)
         return _money(self.revenue(s, e) / n) if n else None
 
+    @_period()
     def qty(self, s, e, product: str | None = None) -> float:
         v = self.valid(s, e)
         if product is not None:
@@ -142,6 +173,7 @@ class Sales:
         q = v["base_qty"].sum()
         return int(q) if float(q).is_integer() else float(q)
 
+    @_period()
     def best_sellers(self, s, e, k: int = 1) -> list[str]:
         if not self.has_lines:
             return []
@@ -152,10 +184,12 @@ class Sales:
         g = g.sort_values(["qty", "code"], ascending=[False, True])  # §9 ties: code ascending
         return g["product"].head(k).tolist()
 
+    @_period()
     def cancel_rate(self, s, e) -> float | None:
         o = self.df[self._in(s, e)].drop_duplicates("order")  # every order placed in the period, any status
         return _half_up((o["status"] == "cancelled").mean() * 100, 2) if len(o) else None
 
+    @_period()
     def cancelled_count(self, s, e) -> int:
         o = self.df[self._in(s, e)]
         return int(o.loc[o["status"] == "cancelled", "order"].nunique())
@@ -164,6 +198,7 @@ class Sales:
         r0 = self.revenue(*prev)
         return _half_up((self.revenue(*cur) - r0) / r0 * 100, 2) if r0 else None
 
+    @_period(1)
     def revenue_by(self, kind: str, s, e) -> dict:
         v = self.valid(s, e)
         if kind == "day":
@@ -176,6 +211,7 @@ class Sales:
             v, key = v[~v["walk_in"]], key[~v["walk_in"]]
         return {k: _money(x) for k, x in v.groupby(key)["amount"].sum().items()}
 
+    @_period()
     def top_day(self, s, e) -> date | None:
         r = self.revenue_by("day", s, e)
         return min(r, key=lambda d: (-r[d], d)) if r else None

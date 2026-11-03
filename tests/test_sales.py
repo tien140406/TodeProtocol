@@ -147,3 +147,10 @@ def test_orders_lists_every_order_in_period_with_status_and_total(s):
 def test_null_walk_in_list_in_profile():
     prof = {**PROFILE, "customer": {"table": "So", "name": "Khách", "walk_in": None}}
     assert Sales(tables(), prof, AS_OF).revenue(*MARCH) == 195000
+
+
+def test_period_arguments_in_every_shape_the_model_writes(s):
+    assert s.revenue(MARCH) == s.revenue(*MARCH) == s.revenue("2025-03-01", pd.Timestamp("2025-03-31")) == 195000
+    assert s.revenue(date(2025, 3, 2)) == 25000  # one day
+    assert s.qty(MARCH, product="Bánh") == 6 and s.best_sellers(MARCH, k=1) == ["Bánh"]
+    assert s.revenue_by("customer", MARCH) == {"An": 80000, "Bình": 25000}

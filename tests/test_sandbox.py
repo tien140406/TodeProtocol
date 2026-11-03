@@ -92,3 +92,8 @@ def test_sales_library_available_when_profile_validated(shop_pickle):
     assert run_candidate(code, pkl, cal, date(2025, 3, 1)).value is None  # profile with problems: not used
     profile_path(pkl).write_text(json.dumps({"profile": prof, "problems": []}), encoding="utf-8")
     assert run_candidate(code, pkl, cal, date(2025, 3, 1)).value == 1000  # bound to the question's as_of
+
+
+def test_common_modules_need_no_import(shop_pickle):
+    code = "def answer(tables, periods, as_of):\n    return {'type': 'number', 'value': int(pd.Series([1, 2]).sum() + np.int64(1))}\n"
+    assert run_candidate(code, *shop_pickle, date(2025, 3, 31)).value == 4

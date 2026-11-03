@@ -57,9 +57,11 @@ DÙNG `sales` thay vì tự lọc trạng thái/đơn trả từ bảng gốc. s
   (qty theo đơn vị của dòng, base_qty quy về đơn vị cơ bản, amount = thành tiền dòng, walk_in = khách lẻ).
 - sales.orders(s, e) -> mỗi đơn đặt trong kỳ một dòng, MỌI trạng thái. Cột: order, date, day, customer, walk_in, staff,
   payment, status ('completed' | 'cancelled' | 'returned' | 'shipping'), amount (tổng thành tiền dòng).
-- sales.revenue(s, e), sales.order_count(s, e), sales.avg_order_value(s, e), sales.qty(s, e, product=None),
-  sales.best_sellers(s, e, k), sales.cancel_rate(s, e), sales.cancelled_count(s, e), sales.growth((s1, e1), (s0, e0)),
-  sales.revenue_by(kind, s, e) -> dict, kind là 'day' | 'month' | 'customer' (đã bỏ khách lẻ) | 'staff' | 'payment' | 'product'.
+- Các hàm trả SỐ (không phải DataFrame): sales.revenue(s, e) -> int VND, sales.order_count(s, e) -> int,
+  sales.avg_order_value(s, e) -> int, sales.qty(s, e, product=None) -> số lượng đơn vị cơ bản, sales.cancelled_count(s, e) -> int,
+  sales.cancel_rate(s, e) -> số phần trăm, sales.growth((s1, e1), (s0, e0)) -> số phần trăm kỳ 1 so với kỳ 0.
+- sales.best_sellers(s, e, k) -> list k tên hàng; sales.revenue_by(kind, s, e) -> dict {{khoá: doanh thu}},
+  kind là 'day' | 'month' | 'customer' (đã bỏ khách lẻ) | 'staff' | 'payment' | 'product'.
 - Lọc theo nhóm hàng, hoạt chất, danh mục...: nối sales.valid(s, e) với bảng danh mục qua cột `code` hoặc `product`.
 {missing}"""
 

@@ -109,7 +109,11 @@ def load_shop(pkl: str, cal_path: str) -> tuple[dict, SimpleNamespace, object]:
 def execute(code: str, tables: dict, api: SimpleNamespace, as_of: date, sales=None) -> dict:
     """Run candidate code against loaded tables; never raises. Shared by the subprocess and the fork worker."""
     try:
-        ns = {"sql": sql_helper(tables), "sales": sales.at(as_of) if sales is not None else None}
+        import datetime as dt
+        import re
+
+        ns = {"sql": sql_helper(tables), "sales": sales.at(as_of) if sales is not None else None,
+              "pd": pd, "np": np, "re": re, "datetime": dt, "date": date, "timedelta": dt.timedelta}  # models forget imports
         with contextlib.redirect_stdout(io.StringIO()):
             exec(compile(code, "<candidate>", "exec"), ns)
             if not callable(ns.get("answer")):
