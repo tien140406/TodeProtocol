@@ -13,6 +13,7 @@ from datamate.sales import CATEGORIES, Sales
 
 MAX_ROUNDS = 3
 JOIN_MIN = 0.9
+RETURNS_MAX = 0.3
 
 INSTRUCTIONS = """Bạn lập HỒ SƠ BÁN HÀNG cho một cửa hàng: cho biết bảng/cột nào đóng vai trò gì, để code tính doanh thu đúng rulebook.
 Đọc kỹ README (nhất là mục Quy ước) và danh sách cột, giá trị. Trả về đúng MỘT khối ```json theo khuôn:
@@ -24,7 +25,8 @@ INSTRUCTIONS = """Bạn lập HỒ SƠ BÁN HÀNG cho một cửa hàng: cho bi�
   "date":    {"table": <bảng chứa ngày đặt>, "column": <cột ngày đặt/ngày bán (không phải ngày giao, ngày thu tiền)>},
   "status":  null hoặc {"table": ..., "column": ..., "cancelled": [giá trị nghĩa là huỷ], "returned": [giá trị nghĩa là trả/đổi trả/hoàn],
               "shipping": [giá trị nghĩa là đang giao/đang xử lý], "completed": [giá trị nghĩa là hoàn thành]},
-  "returns": {"negative_qty": <true nếu dòng trả hàng ghi số lượng âm>, "table": <bảng phiếu trả hàng riêng hoặc null>, "order_id": <cột mã đơn ở bảng đó hoặc null>},
+  "returns": {"negative_qty": <true nếu dòng trả hàng ghi số lượng âm>, "table": <bảng phiếu trả hàng riêng hoặc null>, "order_id": <cột mã đơn ở bảng đó hoặc null>,
+              "qty": <nếu bảng đó ghi MỌI dòng kèm cột số lượng trả: cột số lượng trả (>0 là có trả); không thì null>},
   "customer": null hoặc {"table": ..., "name": <cột tên hoặc mã khách>, "walk_in": [giá trị nghĩa là khách lẻ/vãng lai]},
   "staff":   null hoặc {"table": ..., "name": <cột nhân viên>},
   "payment": null hoặc {"table": ..., "column": <cột hình thức thanh toán>},
@@ -101,7 +103,16 @@ def validate_profile(p: dict, b: Business) -> list[str]:
                 probs.append(f"status: chưa xếp nhóm các giá trị {left[:20]}")
     ret = p.get("returns") or {}
     if ret.get("table"):
-        _col(b, ret.get("table"), ret.get("order_id"), "returns.order_id", probs)
+        ids = _col(b, ret.get("table"), ret.get("order_id"), "returns.order_id", probs)
+        q = _col(b, ret["table"], ret["qty"], "returns.qty", probs) if ret.get("qty") else None
+        kl = _col(b, lt, lp.get("order_id"), "lines.order_id", [])
+        if ids is not None and kl is not None:
+            if q is not None:
+                ids = ids[pd.to_numeric(q, errors="coerce").fillna(0) > 0]
+            share = kl.astype(str).str.strip().isin(set(ids.astype(str).str.strip())).mean()
+            if share > RETURNS_MAX:  # returns are a few percent of orders, never most of them
+                probs.append(f"returns: {share:.0%} dòng hàng thuộc đơn có trong '{ret['table']}', không thể là đơn trả; "
+                             "nếu bảng đó ghi mọi dòng thì khai báo returns.qty là cột số lượng trả, không thì table null")
     u = p.get("units")
     if u:
         for k in ("product", "unit", "factor"):
@@ -150,6 +161,10 @@ def normalize_profile(p: dict, b: Business) -> dict:
         if len(found) == 1:  # values left unclassified are fed back to the model by the validator
             p["status"] = {"table": found[0][0], "column": found[0][1],
                            **{c: st.get(c, []) for c in ("cancelled", "returned", "shipping", "completed")}}
+    ret = p.get("returns") or {}
+    if ret.get("table") in b.tables and not ret.get("qty"):  # 'Số lượng trả' column: the table lists every line
+        ret["qty"] = next((c for c in b.tables[ret["table"]].df.columns
+                           if re.search(r"\b(so luong|sl) tra\b", norm_key(c))), None)
     others = {(p.get(r) or {}).get("table") for r in ORDER_ROLES} - {None, lp.get("table")}
     if len(others) == 1 and lp.get("order_id") and lp.get("table") in b.tables:
         t = others.pop()

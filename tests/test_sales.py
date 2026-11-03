@@ -154,3 +154,20 @@ def test_period_arguments_in_every_shape_the_model_writes(s):
     assert s.revenue(date(2025, 3, 2)) == 25000  # one day
     assert s.qty(MARCH, product="Bánh") == 6 and s.best_sellers(MARCH, k=1) == ["Bánh"]
     assert s.revenue_by("customer", MARCH) == {"An": 80000, "Bình": 25000}
+
+
+def test_valid_filters_one_product_and_joins_a_catalog_by_name():
+    t = tables()
+    t["DM"] = pd.DataFrame({"Mã SKU": ["X1", "X2", "X3"], "Tên": ["CÀ PHÊ", "Trà  đào", "Bánh"],
+                            "Nhóm": ["uống", "uống", "ăn"]})
+    s = Sales(t, PROFILE, AS_OF)
+    assert s.valid(*MARCH, product="cà-phê")["amount"].sum() == 75000
+    v = s.valid(*MARCH, catalog="DM")  # no product code in the profile: joined on the name, spelling-insensitive
+    assert v.groupby("Nhóm")["amount"].sum().to_dict() == {"uống": 105000, "ăn": 90000}
+    assert v["customer"].isna().sum() == 1  # the walk-in line has no customer
+
+
+def test_catalog_that_matches_nothing_raises_a_readable_error():
+    t = tables(); t["DM"] = pd.DataFrame({"Mã": ["Z9"], "Nhóm": ["x"]})
+    with pytest.raises(ValueError, match="không nối được"):
+        Sales(t, PROFILE, AS_OF).valid(*MARCH, catalog="DM")

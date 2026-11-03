@@ -4,6 +4,7 @@ The profile (JSON) says which table/column plays each role; see tests/test_sales
 All functions take an inclusive date range; records after as_of never count.
 """
 import copy
+import re
 import functools
 from datetime import date, datetime
 from decimal import ROUND_HALF_UP, Decimal
@@ -21,6 +22,10 @@ def _half_up(x: float, places: int = 0) -> float:
 
 def _money(x: float) -> int:
     return int(_half_up(x))
+
+
+def _loose(x) -> str:
+    return re.sub(r"[\W_]+", "", norm_key(x)) if pd.notna(x) else ""
 
 
 def _as_date(x):
@@ -77,6 +82,11 @@ class Sales:
         walk = {norm_key(w) for w in (profile.get("customer") or {}).get("walk_in") or [] if w}
         names = df["customer"].dropna().unique()
         df["walk_in"] = df["customer"].map({x: not str(x).strip() or norm_key(x) in walk for x in names}).astype(object).fillna(True).astype(bool)
+        df.loc[df["walk_in"], "customer"] = None  # walk-in buyers are no customer (§1, §3): never ranked or counted
+        if df["customer"].notna().any():  # §3: names that differ only in spelling are one customer (most common spelling)
+            k = df["customer"].map(_loose)
+            canon = df.assign(_k=k).dropna(subset=["customer"]).groupby("_k")["customer"].agg(lambda x: x.mode().iloc[0])
+            df["customer"] = k.map(canon).where(df["customer"].notna())
         df["status"] = self._status()
         df["bad"] = df["order"].isin(self._excluded_orders())
         df.loc[df["bad"] & (df["status"] != "cancelled"), "status"] = "returned"  # negative lines, returns table
@@ -114,6 +124,8 @@ class Sales:
             bad |= set(df.loc[df["qty"] < 0, "order"])
         if ret.get("table"):
             t = self._tables[ret["table"]]
+            if ret.get("qty"):  # a table of every line with a 'returned qty' column: only rows with qty > 0 are returns
+                t = t[pd.to_numeric(t[ret["qty"]], errors="coerce").fillna(0) > 0]
             bad |= set(t[ret["order_id"]].astype(str).str.strip())
         return bad
 
@@ -139,9 +151,38 @@ class Sales:
         return m & (d >= s) if s else m
 
     @_period()
-    def valid(self, s: date | None, e: date) -> pd.DataFrame:
-        """Lines of orders that count as revenue (§1): not cancelled, not returned, ordered in the period."""
-        return self.df[self._in(s, e) & ~self.df["bad"]]
+    def valid(self, s: date | None, e: date, product: str | None = None, catalog: str | None = None) -> pd.DataFrame:
+        """Lines of orders that count as revenue (§1): not cancelled, not returned, ordered in the period.
+        product: keep one item (name or code, spelling-insensitive); catalog: add that table's columns per line."""
+        v = self.df[self._in(s, e) & ~self.df["bad"]]
+        if product is not None:
+            v = v[self.match(v["product"], product) | self.match(v["code"], product)]
+        return self.with_catalog(v, catalog) if catalog else v
+
+    @staticmethod
+    def match(series: pd.Series, value) -> pd.Series:
+        """Mask of cells equal to value ignoring case, accents, spaces and punctuation ('PEPSI 330 ml' = 'Pepsi 330ml')."""
+        key = _loose(value)
+        return series.map(lambda x: _loose(x) == key if pd.notna(x) else False).astype(bool)
+
+    def with_catalog(self, lines: pd.DataFrame, table: str) -> pd.DataFrame:
+        """Join lines to a product table (groups, active ingredients...) on whichever column matches code or name."""
+        cat = self._tables[table].drop(columns="_source", errors="ignore")
+        sides = {"code": lines["code"].map(_loose), "product": lines["product"].map(_loose)}
+        best = (0.0, None, None)
+        for c in cat.columns:
+            if cat[c].dtype != object and not pd.api.types.is_string_dtype(cat[c]):
+                continue
+            vals = set(cat[c].dropna().map(_loose))
+            for side, keys in sides.items():
+                cover = keys.isin(vals).mean() if len(keys) else 0.0
+                if cover > best[0]:
+                    best = (cover, c, side)
+        if best[0] < 0.5:
+            raise ValueError(f"không nối được bảng '{table}' với mã/tên hàng của dòng bán; tự nối theo cột phù hợp")
+        _, col, side = best
+        cat = cat.assign(_k=cat[col].map(_loose)).drop_duplicates("_k")
+        return lines.assign(_k=sides[side]).merge(cat, on="_k", how="left").drop(columns="_k").set_axis(lines.index)
 
     @_period()
     def orders(self, s: date | None, e: date) -> pd.DataFrame:
@@ -166,11 +207,7 @@ class Sales:
 
     @_period()
     def qty(self, s, e, product: str | None = None) -> float:
-        v = self.valid(s, e)
-        if product is not None:
-            key = norm_key(product)
-            v = v[(v["product"].map(norm_key) == key) | (v["code"].map(norm_key) == key)]
-        q = v["base_qty"].sum()
+        q = self.valid(s, e, product=product)["base_qty"].sum()
         return int(q) if float(q).is_integer() else float(q)
 
     @_period()

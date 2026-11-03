@@ -123,3 +123,20 @@ def test_normalize_fills_order_amount_and_status_column_by_rulebook_names():
     assert p["lines"]["amount"] == "Tien hang" and p["status"]["column"] == "Status"
     assert p["status"]["cancelled"] == ["hủy"]
     assert any("chưa xếp nhóm" in m and "ok" in m for m in validate_profile(p, b))  # left for the model to classify
+
+
+def test_returns_table_listing_every_line_uses_its_returned_qty_column():
+    from datamate.profile import normalize_profile
+    from datamate.sales import Sales
+    from datetime import date as _d
+    so = pd.DataFrame({"Mã đơn": ["O1", "O2", "O3", "O4"], "Ngày": pd.to_datetime(["2025-03-01"] * 4),
+                       "TT": ["xong", "hủy", "xong", "xong"], "Hàng": ["a"] * 4, "SL": [1] * 4, "Thành tiền": [10, 20, 30, 40]})
+    lo = pd.DataFrame({"Mã đơn": ["O1", "O2", "O3", "O4"], "Số lượng trả (ĐVT cơ bản)": [0, 0, 0, 2]})
+    b = shop({"So": so, "Lo": lo})
+    raw = json.loads(json.dumps(GOOD)); raw["returns"] = {"negative_qty": False, "table": "Lo", "order_id": "Mã đơn"}
+    p = normalize_profile(raw, b)
+    assert p["returns"]["qty"] == "Số lượng trả (ĐVT cơ bản)" and validate_profile(p, b) == []
+    s = Sales({k: t.df for k, t in b.tables.items()}, p, _d(2025, 3, 31))
+    assert s.revenue(_d(2025, 3, 1), _d(2025, 3, 31)) == 40  # O2 cancelled, O4 returned
+    p["returns"]["qty"] = None
+    assert any(m.startswith("returns:") for m in validate_profile(p, b))  # 100% of orders 'returned': rejected

@@ -45,7 +45,7 @@ def _text(q: str) -> str:
 
 def _understood(s: str) -> bool:
     """Every word is known; numbers only inside periods or 'top k' (others are thresholds, prices, sizes)."""
-    s = _NUMBERED.sub(" ", s.replace("mat hang", "hang"))
+    s = _NUMBERED.sub(" ", s.replace("mat hang", "hang").replace("gia tri", ""))
     return all(t in _VOCAB for t in s.split())
 
 

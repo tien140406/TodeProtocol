@@ -36,6 +36,8 @@ Giữ 5 dòng comment đầu hàm như trên; trong thân hàm có thể comment
 - Khách lẻ (vãng lai, "kl", "khách lẻ", để trống) không phải là một khách: không xếp hạng, không đếm khi hỏi về khách.
 - Ô trống ở các dòng sau của cùng một đơn mang giá trị của dòng đầu đơn (ffill theo mã đơn). Hai dòng giống hệt nhau của cùng một đơn chỉ tính một lần.
 - So sánh tên không phân biệt hoa thường, dấu câu; khớp mã nếu có.
+- KHÔNG tự làm tròn bằng int() hay round(): trả nguyên số tính được, hệ thống làm tròn đúng rulebook (tiền về đồng, phần trăm 2 chữ số).
+- Đếm đơn là đếm mã đơn khác nhau (nunique), không đếm số dòng. "Từ N đơn trở lên" so số đơn khác nhau >= N.
 - Mỗi hàm periods trả MỘT CẶP ngày: s, e = periods.yesterday(as_of), rồi lọc (df[c].dt.date >= s) & (df[c].dt.date <= e); không so df[c].dt.date == periods.yesterday(as_of). Nếu prompt đã ghi sẵn kỳ thời gian thì dùng đúng các ngày đó.
 - So giá trị chữ (trạng thái, hình thức thanh toán, nhóm...) đúng nguyên văn như danh sách giá trị đã liệt kê của cột; không tự bỏ dấu, không tự đổi chữ.
 - Cột ngày là datetime64: so với `date` thì dùng df[c].dt.date (ví dụ df[c].dt.date == as_of, (df[c].dt.date >= s) & (df[c].dt.date <= e)); không so trực tiếp df[c] == as_of.
@@ -53,8 +55,12 @@ def system_prompt(rulebook: str) -> str:
 SALES_DOC = """# Thư viện sales (đã áp dụng rulebook: bỏ cả đơn huỷ/trả, ffill ô trống theo đơn, bỏ dòng trùng, quy đổi đơn vị; chỉ tính đến as_of)
 Biến toàn cục `sales` dùng được trong answer(). Câu hỏi về doanh thu, số đơn, số lượng bán, khách, nhân viên, thanh toán:
 DÙNG `sales` thay vì tự lọc trạng thái/đơn trả từ bảng gốc. s=None nghĩa là từ đầu dữ liệu.
-- sales.valid(s, e) -> DataFrame các dòng hàng TÍNH DOANH THU đặt trong kỳ. Cột: {cols}
-  (qty theo đơn vị của dòng, base_qty quy về đơn vị cơ bản, amount = thành tiền dòng, walk_in = khách lẻ).
+- sales.valid(s, e, product=None, catalog=None) -> DataFrame các dòng hàng TÍNH DOANH THU đặt trong kỳ. Cột: {cols}
+  (qty theo đơn vị của dòng, base_qty quy về đơn vị cơ bản, amount = thành tiền dòng; customer đã gộp các cách viết,
+  để trống ở đơn khách lẻ nên groupby('customer') tự bỏ khách lẻ).
+  product="tên hoặc mã hàng": chỉ giữ mặt hàng đó (không phân biệt hoa thường, dấu cách, dấu câu).
+  catalog="TênBảng": nối thêm mọi cột của bảng danh mục (nhóm hàng, hoạt chất, kê đơn...) vào từng dòng, tự tìm cột khớp mã/tên.
+- sales.match(series, "giá trị") -> mask so khớp không phân biệt hoa thường, dấu cách, dấu câu; dùng khi lọc nhóm hàng, tên khách...
 - sales.orders(s, e) -> mỗi đơn đặt trong kỳ một dòng, MỌI trạng thái. Cột: order, date, day, customer, walk_in, staff,
   payment, status ('completed' | 'cancelled' | 'returned' | 'shipping'), amount (tổng thành tiền dòng).
 - Các hàm trả SỐ (không phải DataFrame): sales.revenue(s, e) -> int VND, sales.order_count(s, e) -> int,
