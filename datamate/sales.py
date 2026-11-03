@@ -1,0 +1,143 @@
+"""Business rules of rulebook §1-§3 and §8 over one shop's sales, driven by a per-shop profile.
+
+The profile (JSON) says which table/column plays each role; see tests/test_sales.py for the shape.
+All functions take an inclusive date range; records after as_of never count.
+"""
+from datetime import date
+from decimal import ROUND_HALF_UP, Decimal
+
+import pandas as pd
+
+from datamate.cleaners import norm_key
+
+CATEGORIES = ("cancelled", "returned", "shipping", "completed")
+
+
+def _half_up(x: float, places: int = 0) -> float:
+    return float(Decimal(repr(float(x))).quantize(Decimal(1).scaleb(-places), rounding=ROUND_HALF_UP))
+
+
+def _money(x: float) -> int:
+    return int(_half_up(x))
+
+
+class Sales:
+    def __init__(self, tables: dict[str, pd.DataFrame], profile: dict, as_of: date):
+        self.p, self.as_of = profile, as_of
+        lp = profile["lines"]
+        L = tables[lp["table"]]
+        L = L.drop_duplicates(subset=[c for c in L.columns if c != "_source"])  # §8: identical lines of one order
+        self.L = L
+        df = pd.DataFrame({"order": L[lp["order_id"]].astype(str).str.strip(), "product": L[lp["product"]],
+                           "qty": pd.to_numeric(L[lp["qty"]], errors="coerce").fillna(0),
+                           "amount": pd.to_numeric(L[lp["amount"]], errors="coerce").fillna(0)}, index=L.index)
+        df["code"] = L[lp["product_code"]] if lp.get("product_code") else df["product"]
+        self.df = df
+        self._tables, self._lines_table = tables, lp["table"]
+        df["date"] = pd.to_datetime(self._order_field(profile["date"]["table"], profile["date"]["column"]), errors="coerce")
+        df["day"] = df["date"].dt.date
+        for role, key in (("customer", "name"), ("staff", "name"), ("payment", "column")):
+            spec = profile.get(role)
+            df[role] = self._order_field(spec["table"], spec[key]) if spec else None
+        df["status"] = self._status()
+        df["bad"] = df["order"].isin(self._excluded_orders())
+        df["base_qty"] = self._base_qty(L)
+
+    # ---- construction helpers ----
+    def _order_field(self, table: str, col: str) -> pd.Series:
+        if table == self._lines_table:  # flat sheet: blank cells repeat the order's first line (§8)
+            return self.L[col].groupby(self.df["order"]).transform("first")
+        o = self._tables[table]
+        key = self.p["orders"]["order_id"]
+        m = o.drop_duplicates(key).set_index(o.drop_duplicates(key)[key].astype(str).str.strip())[col]
+        return self.df["order"].map(m)
+
+    def _status(self) -> pd.Series:
+        st = self.p.get("status")
+        if not st:
+            return pd.Series("completed", index=self.df.index)
+        lookup = {norm_key(v): cat for cat in CATEGORIES for v in st.get(cat, [])}
+        raw = self._order_field(st["table"], st["column"])
+        return raw.map(lambda v: lookup.get(norm_key(v), "completed") if pd.notna(v) else "completed")
+
+    def _excluded_orders(self) -> set:
+        df = self.df
+        bad = set(df.loc[df["status"].isin(["cancelled", "returned"]), "order"])
+        ret = self.p.get("returns") or {}
+        if ret.get("negative_qty"):  # a returned line (negative qty) makes the whole order a returned order (§1)
+            bad |= set(df.loc[df["qty"] < 0, "order"])
+        if ret.get("table"):
+            t = self._tables[ret["table"]]
+            bad |= set(t[ret["order_id"]].astype(str).str.strip())
+        return bad
+
+    def _base_qty(self, L: pd.DataFrame) -> pd.Series:
+        lp, df = self.p["lines"], self.df
+        if lp.get("base_qty"):
+            return pd.to_numeric(L[lp["base_qty"]], errors="coerce").fillna(df["qty"])
+        u = self.p.get("units")
+        if not u or not lp.get("unit"):
+            return df["qty"]
+        t = self._tables[u["table"]]
+        factor = {(norm_key(a), norm_key(b)): f for a, b, f in zip(t[u["product"]], t[u["unit"]], t[u["factor"]])}
+        keys = zip(df["product"].map(norm_key), L[lp["unit"]].map(norm_key))
+        return df["qty"] * pd.Series([factor.get(k, 1) for k in keys], index=df.index)
+
+    # ---- queries ----
+    def _in(self, s: date | None, e: date) -> pd.Series:
+        d = self.df["day"]
+        m = d.notna() & (d <= min(e, self.as_of))
+        return m & (d >= s) if s else m
+
+    def valid(self, s: date | None, e: date) -> pd.DataFrame:
+        """Lines of orders that count as revenue (§1): not cancelled, not returned, ordered in the period."""
+        return self.df[self._in(s, e) & ~self.df["bad"]]
+
+    def revenue(self, s, e) -> int:
+        return _money(self.valid(s, e)["amount"].sum())
+
+    def order_count(self, s, e) -> int:
+        return int(self.valid(s, e)["order"].nunique())
+
+    def avg_order_value(self, s, e) -> int | None:
+        n = self.order_count(s, e)
+        return _money(self.revenue(s, e) / n) if n else None
+
+    def qty(self, s, e, product: str | None = None) -> float:
+        v = self.valid(s, e)
+        if product is not None:
+            key = norm_key(product)
+            v = v[(v["product"].map(norm_key) == key) | (v["code"].map(norm_key) == key)]
+        q = v["base_qty"].sum()
+        return int(q) if float(q).is_integer() else float(q)
+
+    def best_sellers(self, s, e, k: int = 1) -> list[str]:
+        g = self.valid(s, e).groupby(["product", "code"], as_index=False)["base_qty"].sum()
+        g = g.sort_values(["base_qty", "code"], ascending=[False, True])  # §9 ties: code ascending
+        return g["product"].head(k).tolist()
+
+    def cancel_rate(self, s, e) -> float | None:
+        o = self.df[self._in(s, e)].drop_duplicates("order")  # every order placed in the period, any status
+        return _half_up((o["status"] == "cancelled").mean() * 100, 2) if len(o) else None
+
+    def growth(self, cur: tuple, prev: tuple) -> float | None:
+        r0 = self.revenue(*prev)
+        return _half_up((self.revenue(*cur) - r0) / r0 * 100, 2) if r0 else None
+
+    def revenue_by(self, kind: str, s, e) -> dict:
+        v = self.valid(s, e)
+        if kind == "day":
+            key = v["day"]
+        elif kind == "month":
+            key = v["date"].dt.strftime("%Y-%m")
+        else:
+            key = v[kind]
+        if kind == "customer":  # walk-in orders belong to no customer (§1, §3)
+            walk = {norm_key(w) for w in (self.p.get("customer") or {}).get("walk_in", [])}
+            ok = key.notna() & ~key.map(lambda x: norm_key(x) in walk if pd.notna(x) else True)
+            v, key = v[ok], key[ok]
+        return {k: _money(x) for k, x in v.groupby(key)["amount"].sum().items()}
+
+    def top_day(self, s, e) -> date | None:
+        r = self.revenue_by("day", s, e)
+        return min(r, key=lambda d: (-r[d], d)) if r else None

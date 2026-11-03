@@ -1,0 +1,92 @@
+from datetime import date
+
+import pandas as pd
+import pytest
+
+from datamate.sales import Sales
+
+AS_OF = date(2025, 3, 31)
+PROFILE = {
+    "lines": {"table": "So", "order_id": "Mã đơn", "product": "Hàng", "qty": "SL", "unit": "ĐVT", "amount": "Thành tiền"},
+    "date": {"table": "So", "column": "Ngày"},
+    "status": {"table": "So", "column": "TT", "cancelled": ["hủy"], "returned": ["trả hàng"], "shipping": ["đang giao"],
+               "completed": ["xong"]},
+    "returns": {"negative_qty": True},
+    "customer": {"table": "So", "name": "Khách", "walk_in": ["khách lẻ"]},
+    "units": {"table": "QD", "product": "Tên", "unit": "ĐV lớn", "factor": "Hệ số"},
+}
+
+
+def tables():
+    so = pd.DataFrame([
+        # O1: two lines, second line has blank order-level cells (rulebook §8: same as the first line)
+        ["O1", pd.Timestamp("2025-03-01 08:00"), "xong", "An", "Cà phê", 2, "ly", 50000],
+        ["O1", None, None, None, "Trà đào", 1, "ly", 30000],
+        # O2: duplicated identical line -> counted once
+        ["O2", pd.Timestamp("2025-03-02"), "đang giao", "Bình", "Cà phê", 1, "ly", 25000],
+        ["O2", pd.Timestamp("2025-03-02"), "đang giao", "Bình", "Cà phê", 1, "ly", 25000],
+        # O3 cancelled
+        ["O3", pd.Timestamp("2025-03-02"), "hủy", "An", "Cà phê", 5, "ly", 125000],
+        # O4 partially returned via a negative line -> whole order excluded
+        ["O4", pd.Timestamp("2025-03-03"), "xong", "Chi", "Trà đào", 2, "ly", 60000],
+        ["O4", pd.Timestamp("2025-03-03"), "xong", "Chi", "Trà đào", -1, "ly", -30000],
+        # O5 sold in a big unit (1 hộp = 6 cái)
+        ["O5", pd.Timestamp("2025-03-03"), "xong", "khách lẻ", "Bánh", 1, "hộp", 90000],
+        # O6 after as_of: not happened yet
+        ["O6", pd.Timestamp("2025-04-02"), "xong", "An", "Cà phê", 3, "ly", 75000],
+        # O7 previous month
+        ["O7", pd.Timestamp("2025-02-10"), "xong", "Bình", "Trà đào", 4, "ly", 120000],
+    ], columns=["Mã đơn", "Ngày", "TT", "Khách", "Hàng", "SL", "ĐVT", "Thành tiền"])
+    qd = pd.DataFrame({"Tên": ["Bánh"], "ĐV lớn": ["hộp"], "Hệ số": [6]})
+    return {"So": so, "QD": qd}
+
+
+@pytest.fixture
+def s():
+    return Sales(tables(), PROFILE, AS_OF)
+
+
+MARCH = (date(2025, 3, 1), date(2025, 3, 31))
+
+
+def test_revenue_excludes_cancelled_returned_duplicates_and_future(s):
+    assert s.revenue(*MARCH) == 50000 + 30000 + 25000 + 90000
+
+
+def test_order_count_and_avg_order_value(s):
+    assert s.order_count(*MARCH) == 3  # O1, O2, O5
+    assert s.avg_order_value(*MARCH) == 65000  # 195000 / 3
+
+
+def test_qty_in_base_units_and_best_sellers(s):
+    assert s.qty(*MARCH, product="Bánh") == 6
+    assert s.qty(*MARCH, product="Cà phê") == 3  # 2 (O1) + 1 (O2 counted once)
+    assert s.best_sellers(*MARCH, k=2) == ["Bánh", "Cà phê"]
+
+
+def test_cancel_rate_counts_every_order_in_period(s):
+    assert s.cancel_rate(*MARCH) == 20.0  # O3 of O1..O5 (all statuses)
+
+
+def test_growth_vs_previous_month(s):
+    assert s.growth(MARCH, (date(2025, 2, 1), date(2025, 2, 28))) == pytest.approx(62.5)  # 195000 vs 120000
+
+
+def test_top_day_and_daily_revenue(s):
+    assert s.top_day(*MARCH) == date(2025, 3, 3)  # 90000 on 03/03 beats 80000 on 01/03
+    assert s.revenue_by("day", *MARCH)[date(2025, 3, 2)] == 25000
+
+
+def test_walk_in_customers_are_not_customers(s):
+    assert s.revenue_by("customer", *MARCH) == {"An": 80000, "Bình": 25000}
+
+
+def test_order_level_table_joined_by_order_id():
+    lines = pd.DataFrame({"ma": ["A", "A", "B"], "hang": ["x", "y", "x"], "sl": [1, 1, 2], "tien": [10, 20, 40]})
+    orders = pd.DataFrame({"ma": ["A", "B"], "ngay": pd.to_datetime(["2025-03-05", "2025-03-06"]), "tt": ["ok", "huy"]})
+    prof = {"lines": {"table": "L", "order_id": "ma", "product": "hang", "qty": "sl", "amount": "tien"},
+            "orders": {"table": "O", "order_id": "ma"},
+            "date": {"table": "O", "column": "ngay"},
+            "status": {"table": "O", "column": "tt", "cancelled": ["huy"], "returned": [], "shipping": [], "completed": ["ok"]}}
+    s = Sales({"L": lines, "O": orders}, prof, AS_OF)
+    assert s.revenue(*MARCH) == 30 and s.order_count(*MARCH) == 1
