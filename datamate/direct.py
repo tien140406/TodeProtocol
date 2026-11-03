@@ -21,7 +21,7 @@ ta a nha nhe nhi ha vay z oi voi vs so trong cua ve cac nhung nao duoc dc dat mo
 cua hang shop tiem quan tong cong ca tat ban ra tien doanh thu % /
 thang nam quy tuan ngay hom nay qua truoc roi vua gan day nhat tu dau den toi het rieng lien do ky cung ngoai trc
 don bill hang hoa bi da huy trung binh mang ti ty le phan tram tang giam thay doi
-chay sp san pham top liet ke ke sao cao hon kem
+chay sp san pham top liet ke ke sao cao hon kem dem o
 """.split())
 
 _TOP_DAY = re.compile(r"\bngay nao\b.*\b(nhieu tien|doanh thu cao|ban dat|cao nhat)|\b(nhieu tien|doanh thu cao|ban dat)\b.*\bngay nao\b")
@@ -48,7 +48,7 @@ def _text(q: str) -> str:
 
 def _understood(s: str, vocab: set = _VOCAB) -> bool:
     """Every word is known; numbers only inside periods or 'top k' (others are thresholds, prices, sizes)."""
-    s = _NUMBERED.sub(" ", s.replace("mat hang", "hang").replace("gia tri", ""))
+    s = _NUMBERED.sub(" ", s.replace("mat hang", "hang").replace("gia tri", "").replace("trang thai", ""))
     return all(t in vocab for t in s.split())
 
 
@@ -100,7 +100,8 @@ def route(q: str, as_of: date, sales: Sales) -> dict | None:
     if _TOP_DAY.search(s):
         d = sales.top_day(a, b)
         return d and {"type": "date", "answer": d.isoformat()}
-    if _CANCEL_RATE.search(s) and _PCT.search(s):
+    cancel_words = _CANCELLED.search(s) and _ORDERS.search(s) and not _REVENUE.search(s)  # '% đơn bị huỷ'
+    if _PCT.search(s) and (_CANCEL_RATE.search(s) or cancel_words):
         v = sales.cancel_rate(a, b)
         return None if v is None else {"type": "percent", "answer": v}
     if _BEST.search(s):
