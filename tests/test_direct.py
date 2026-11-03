@@ -18,6 +18,7 @@ def s():
     ("thang 3/2025 co bao nhieu don hang", {"type": "number", "answer": 3}),
     ("trung bình mỗi đơn tháng 3/2025 mang về bao nhiêu doanh thu", {"type": "number", "answer": 65000}),
     ("doanh thu tháng 3/2025 thay đổi bao nhiêu % so với tháng liền trước", {"type": "percent", "answer": 62.5}),
+    ("dthu thang 3/2025 hon hay kem th truoc bnhiu %", {"type": "percent", "answer": 62.5}),
     ("tỉ lệ huỷ đơn tháng 3/2025 là bao nhiêu %", {"type": "percent", "answer": 20.0}),
     ("tháng 3/2025 ngày nào cửa hàng bán được nhiều tiền nhất", {"type": "date", "answer": "2025-03-03"}),
     ("mặt hàng bán chạy nhất tháng 3/2025 là gì", {"type": "string", "answer": "Bánh"}),

@@ -21,20 +21,20 @@ ta a nha nhe nhi ha vay z oi voi vs so trong cua ve cac nhung nao duoc dc dat mo
 cua hang shop tiem quan tong cong ca tat ban ra tien doanh thu % /
 thang nam quy tuan ngay hom nay qua truoc roi vua gan day nhat tu dau den toi het rieng lien do ky cung ngoai trc
 don bill hang hoa bi da huy trung binh mang ti ty le phan tram tang giam thay doi
-chay sp san pham top liet ke ke sao cao
+chay sp san pham top liet ke ke sao cao hon kem
 """.split())
 
 _TOP_DAY = re.compile(r"\bngay nao\b.*\b(nhieu tien|doanh thu cao|ban dat|cao nhat)|\b(nhieu tien|doanh thu cao|ban dat)\b.*\bngay nao\b")
 _CANCEL_RATE = re.compile(r"\bt[iy] le huy\b")
 _CANCELLED = re.compile(r"\bhuy\b")
-_GROWTH = re.compile(r"\b(tang|giam|thay doi)\b")
+_GROWTH = re.compile(r"\b(tang|giam|thay doi|hon hay kem|hon kem)\b")
 _PCT = re.compile(r"%|phan tram")
 _AVG = re.compile(r"\b(trung binh|binh quan)\b")
 _ORDERS = re.compile(r"\b(don|bill)\b")
 _BEST = re.compile(r"\bban (chay|nhieu) nhat\b")
 _REVENUE = re.compile(r"\bdoanh thu\b|\bban (duoc|dc|ra)?\s*(bao nhieu|bn|may) tien\b|\bbao nhieu tien\b")
 _TOP_K = re.compile(r"\b(?:top|liet ke|cho toi|cho minh)?\s*(\d+) (?:mat hang|sp|san pham|hang)\b|\btop (\d+)\b")
-_PREV = re.compile(r"\b(thang|ky) (lien )?(truoc|trc)( do)?\b")
+_PREV = re.compile(r"\b(thang|ky) (lien )?(truoc|trc|roi)( do)?\b")
 _LAST_YEAR = re.compile(r"\bcung ky nam (ngoai|truoc|trc)\b|\bnam (ngoai|truoc)\b")
 
 
