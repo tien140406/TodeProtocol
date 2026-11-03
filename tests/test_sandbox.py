@@ -77,3 +77,18 @@ def test_memory_cap_turns_runaway_code_into_error(shop_pickle, monkeypatch):
     code = "def answer(tables, periods, as_of):\n    x = bytearray(4 * 1024**3)\n    return {'type': 'number', 'value': 1}\n"
     r = run_candidate(code, *shop_pickle, date(2025, 3, 31))
     assert not r.ok and "MemoryError" in r.error
+
+
+def test_sales_library_available_when_profile_validated(shop_pickle):
+    import json
+    from datamate.loader import profile_path
+    pkl, cal = shop_pickle
+    code = "def answer(tables, periods, as_of):\n    return {'type': 'number', 'value': None if sales is None else sales.revenue(None, as_of)}\n"
+    assert run_candidate(code, pkl, cal, date(2025, 3, 1)).value is None  # no profile yet: sales is None
+    prof = {"lines": {"table": "SoBanHang", "order_id": None, "product": None, "qty": None, "amount": "Tiền"},
+            "date": {"table": "SoBanHang", "column": "Ngày"}}
+    profile_path(pkl).parent.mkdir(parents=True, exist_ok=True)
+    profile_path(pkl).write_text(json.dumps({"profile": prof, "problems": ["x"]}), encoding="utf-8")
+    assert run_candidate(code, pkl, cal, date(2025, 3, 1)).value is None  # profile with problems: not used
+    profile_path(pkl).write_text(json.dumps({"profile": prof, "problems": []}), encoding="utf-8")
+    assert run_candidate(code, pkl, cal, date(2025, 3, 1)).value == 1000  # bound to the question's as_of

@@ -267,6 +267,11 @@ def cache_path(path: Path, cache_dir: Path) -> Path:
     return Path(cache_dir) / f"{Path(path).name}-{hashlib.sha1(sig.encode()).hexdigest()[:12]}.pkl"
 
 
+def profile_path(pkl: Path) -> Path:
+    """Where the shop's sales profile (datamate/profile.py) is cached: next to its pickle, same data signature."""
+    return Path(pkl).parent / "profiles" / f"{Path(pkl).stem}.json"
+
+
 def load_cached(path: Path, cache_dir: Path) -> Business:
     """load_business with a pickle cache keyed by file names, sizes and mtimes (data is read-only at inference)."""
     import pickle

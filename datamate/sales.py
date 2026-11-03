@@ -49,8 +49,12 @@ class Sales:
         for role, key in (("customer", "name"), ("staff", "name"), ("payment", "column")):
             spec = profile.get(role)
             df[role] = self._order_field(spec["table"], spec[key]) if spec else None
+        walk = {norm_key(w) for w in (profile.get("customer") or {}).get("walk_in", []) if w}
+        names = df["customer"].dropna().unique()
+        df["walk_in"] = df["customer"].map({x: not str(x).strip() or norm_key(x) in walk for x in names}).astype(object).fillna(True).astype(bool)
         df["status"] = self._status()
         df["bad"] = df["order"].isin(self._excluded_orders())
+        df.loc[df["bad"] & (df["status"] != "cancelled"), "status"] = "returned"  # negative lines, returns table
         df["base_qty"] = self._base_qty(L)
 
     def at(self, as_of: date) -> "Sales":
@@ -74,7 +78,8 @@ class Sales:
             return pd.Series("completed", index=self.df.index)
         lookup = {norm_key(v): cat for cat in CATEGORIES for v in st.get(cat, [])}
         raw = self._order_field(st["table"], st["column"])
-        return raw.map(lambda v: lookup.get(norm_key(v), "completed") if pd.notna(v) else "completed")
+        cat = {v: lookup.get(norm_key(v), "completed") for v in raw.dropna().unique()}  # map distinct values once
+        return raw.map(cat).fillna("completed")
 
     def _excluded_orders(self) -> set:
         df = self.df
@@ -98,8 +103,9 @@ class Sales:
             return df["qty"]
         t = self._tables[u["table"]]
         factor = {(norm_key(a), norm_key(b)): f for a, b, f in zip(t[u["product"]], t[u["unit"]], t[u["factor"]])}
-        keys = zip(df["product"].map(norm_key), L[lp["unit"]].map(norm_key))
-        return df["qty"] * pd.Series([factor.get(k, 1) for k in keys], index=df.index)
+        pairs = pd.Series(list(zip(df["product"], L[lp["unit"]])), index=df.index)
+        f = {k: factor.get((norm_key(k[0]), norm_key(k[1])), 1) for k in set(pairs)}  # distinct pairs only
+        return df["qty"] * pairs.map(f).astype(float)
 
     # ---- queries ----
     def _in(self, s: date | None, e: date) -> pd.Series:
@@ -110,6 +116,13 @@ class Sales:
     def valid(self, s: date | None, e: date) -> pd.DataFrame:
         """Lines of orders that count as revenue (§1): not cancelled, not returned, ordered in the period."""
         return self.df[self._in(s, e) & ~self.df["bad"]]
+
+    def orders(self, s: date | None, e: date) -> pd.DataFrame:
+        """One row per order placed in the period, any status, with its line total."""
+        d = self.df[self._in(s, e)]
+        first = d.drop_duplicates("order").set_index("order")
+        cols = ["date", "day", "customer", "walk_in", "staff", "payment", "status"]
+        return first[cols].assign(amount=d.groupby("order")["amount"].sum()).reset_index()
 
     def revenue(self, s, e) -> int:
         return _money(self.valid(s, e)["amount"].sum())
@@ -160,9 +173,7 @@ class Sales:
         else:
             key = v[kind]
         if kind == "customer":  # walk-in orders belong to no customer (§1, §3)
-            walk = {norm_key(w) for w in (self.p.get("customer") or {}).get("walk_in", [])}
-            ok = key.notna() & ~key.map(lambda x: norm_key(x) in walk if pd.notna(x) else True)
-            v, key = v[ok], key[ok]
+            v, key = v[~v["walk_in"]], key[~v["walk_in"]]
         return {k: _money(x) for k, x in v.groupby(key)["amount"].sum().items()}
 
     def top_day(self, s, e) -> date | None:

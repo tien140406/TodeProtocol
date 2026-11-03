@@ -20,7 +20,7 @@ from datamate.direct import route
 from datamate.calibrate import Calibrator
 from datamate.fewshot import load_bank, select_fewshots
 from datamate.llm import LLM, candidate_seed
-from datamate.loader import cache_path, load_all
+from datamate.loader import cache_path, load_all, profile_path
 from datamate.profile import shop_sales
 from datamate.vote import cluster, decide, features
 
@@ -115,7 +115,7 @@ def main(data_dir: Path, result_dir: Path, budget_seconds: float, llms: list, n_
 
     def profile(b):
         try:
-            s, probs = shop_sales(ctxs[b].business, server[b], cache_dir / "profiles" / f"{ctxs[b].pkl.stem}.json", date.today())
+            s, probs = shop_sales(ctxs[b].business, server[b], profile_path(ctxs[b].pkl), date.today())
         except Exception as e:  # e.g. the server dropped the call: this shop just keeps the LLM path
             s, probs = None, [f"{type(e).__name__}: {e}"]
         ctxs[b] = dataclasses.replace(ctxs[b], sales=s)

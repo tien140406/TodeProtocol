@@ -41,7 +41,7 @@ Giữ 5 dòng comment đầu hàm như trên; trong thân hàm có thể comment
 - Cột ngày là datetime64: so với `date` thì dùng df[c].dt.date (ví dụ df[c].dt.date == as_of, (df[c].dt.date >= s) & (df[c].dt.date <= e)); không so trực tiếp df[c] == as_of.
 - Lọc dòng bằng df[mask1 & mask2] (không viết df[mask1] & mask2); không apply/iterrows theo dòng — bảng có thể hàng trăm nghìn dòng.
 - Có sẵn hàm sql("select ... from \"TenBang\"") chạy DuckDB trên các bảng trên, trả DataFrame; tên bảng, tên cột đặt trong ngoặc kép. Nên dùng cho phép nối (join) hoặc gom nhóm trên bảng lớn.
-- Chỉ dùng pandas, numpy, datetime, re và sql(). Không đọc file, không in, không gọi mạng.
+- Chỉ dùng pandas, numpy, datetime, re, sql() và biến `sales` (khi phần "Thư viện sales" có mặt). Không đọc file, không in, không gọi mạng.
 """
 
 
@@ -50,10 +50,36 @@ def system_prompt(rulebook: str) -> str:
             "tính đúng theo rulebook dưới đây.\n\n" + rulebook.strip() + "\n\n" + CONTRACT)
 
 
+SALES_DOC = """# Thư viện sales (đã áp dụng rulebook: bỏ cả đơn huỷ/trả, ffill ô trống theo đơn, bỏ dòng trùng, quy đổi đơn vị; chỉ tính đến as_of)
+Biến toàn cục `sales` dùng được trong answer(). Câu hỏi về doanh thu, số đơn, số lượng bán, khách, nhân viên, thanh toán:
+DÙNG `sales` thay vì tự lọc trạng thái/đơn trả từ bảng gốc. s=None nghĩa là từ đầu dữ liệu.
+- sales.valid(s, e) -> DataFrame các dòng hàng TÍNH DOANH THU đặt trong kỳ. Cột: {cols}
+  (qty theo đơn vị của dòng, base_qty quy về đơn vị cơ bản, amount = thành tiền dòng, walk_in = khách lẻ).
+- sales.orders(s, e) -> mỗi đơn đặt trong kỳ một dòng, MỌI trạng thái. Cột: order, date, day, customer, walk_in, staff,
+  payment, status ('completed' | 'cancelled' | 'returned' | 'shipping'), amount (tổng thành tiền dòng).
+- sales.revenue(s, e), sales.order_count(s, e), sales.avg_order_value(s, e), sales.qty(s, e, product=None),
+  sales.best_sellers(s, e, k), sales.cancel_rate(s, e), sales.cancelled_count(s, e), sales.growth((s1, e1), (s0, e0)),
+  sales.revenue_by(kind, s, e) -> dict, kind là 'day' | 'month' | 'customer' (đã bỏ khách lẻ) | 'staff' | 'payment' | 'product'.
+- Lọc theo nhóm hàng, hoạt chất, danh mục...: nối sales.valid(s, e) với bảng danh mục qua cột `code` hoặc `product`.
+{missing}"""
+
+
+def sales_doc(sales) -> str:
+    df = sales.df
+    have = [c for c in ("order", "date", "day", "product", "code", "qty", "base_qty", "amount", "customer", "walk_in",
+                        "staff", "payment", "status") if df[c].notna().any()
+            and (sales.has_lines or c not in ("qty", "base_qty"))]
+    gone = [c for c in ("product", "customer", "staff", "payment") if c not in have]
+    missing = f"Shop không ghi: {', '.join(gone)} (các cột này rỗng trong sales; tìm ở bảng gốc nếu cần)." if gone else ""
+    return SALES_DOC.format(cols=", ".join(have), missing=missing).strip()
+
+
 def build_messages(question: str, as_of: date, b: Business, rulebook: str, fewshots: list[dict],
-                   hits: list[EntityHit], flags: list[str], expected_type: str | None = None) -> list[dict]:
+                   hits: list[EntityHit], flags: list[str], expected_type: str | None = None, sales=None) -> list[dict]:
     parts = [f"# README của shop\n{b.readme.strip()}",
              f"# Các bảng (đã làm sạch)\nDữ liệu từ {b.data_start} đến {b.data_end}.\n{schema_summary(b)}"]
+    if sales is not None:
+        parts.append(sales_doc(sales))
     if hits:
         parts.append("# Tên trong dữ liệu khớp với câu hỏi\n" + "\n".join(
             f"- `{h.value}` (bảng `{h.table}`, cột `{h.column}`, điểm {h.score:.0f})" for h in hits))

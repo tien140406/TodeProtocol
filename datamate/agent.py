@@ -42,7 +42,8 @@ def prepare(question: str, as_of: date, ctx: Context) -> tuple[list[dict], list[
     b = ctx.business
     flags = unanswerable_flags(question, as_of, b)
     hits = link_entities(question, b)
-    return build_messages(question, as_of, b, ctx.rulebook, ctx.fewshots, hits, flags, guess_type(question)), flags, hits
+    msgs = build_messages(question, as_of, b, ctx.rulebook, ctx.fewshots, hits, flags, guess_type(question), ctx.sales)
+    return msgs, flags, hits
 
 
 def _feedback(error: str, b: Business) -> str:

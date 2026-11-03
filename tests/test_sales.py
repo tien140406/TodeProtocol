@@ -135,3 +135,10 @@ def test_total_rows_without_order_id_are_not_orders():
     prof = {"lines": {"table": "HD", "order_id": "Mã", "product": None, "qty": None, "amount": "Tiền"},
             "date": {"table": "HD", "column": "Ngày"}}
     assert Sales({"HD": hd}, prof, AS_OF).revenue(*MARCH) == 150
+
+
+def test_orders_lists_every_order_in_period_with_status_and_total(s):
+    o = s.orders(*MARCH).set_index("order")
+    assert list(o.index) == ["O1", "O2", "O3", "O4", "O5"]
+    assert o.loc["O3", "status"] == "cancelled" and o.loc["O4", "status"] == "returned"  # negative line -> returned
+    assert o.loc["O1", "amount"] == 80000 and o.loc["O5", "walk_in"] and not o.loc["O1", "walk_in"]

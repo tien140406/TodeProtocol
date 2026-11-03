@@ -82,17 +82,34 @@ def sql_helper(tables: dict, mem_mb: int | None = None):
     return sql
 
 
-def load_shop(pkl: str, cal_path: str) -> tuple[dict, SimpleNamespace]:
+def load_sales(b, pkl: str):
+    """The shop's Sales library when its cached profile validated (built by the pipeline before any question)."""
+    from datamate.loader import profile_path
+    from datamate.sales import Sales
+
+    f = profile_path(pkl)
+    if not f.exists():
+        return None
+    saved = json.loads(f.read_text(encoding="utf-8"))
+    if saved.get("problems") or not saved.get("profile"):
+        return None
+    try:
+        return Sales({k: t.df for k, t in b.tables.items()}, saved["profile"], date.today())
+    except Exception:  # the pipeline already logged why; candidates just go without the library
+        return None
+
+
+def load_shop(pkl: str, cal_path: str) -> tuple[dict, SimpleNamespace, object]:
     with open(pkl, "rb") as f:
         b = pickle.load(f)
     tables = {k: t.df.drop(columns="_source") for k, t in b.tables.items()}  # copy-on-write: no duplicate data
-    return tables, periods_api(periods.load_calendar(cal_path))
+    return tables, periods_api(periods.load_calendar(cal_path)), load_sales(b, pkl)
 
 
-def execute(code: str, tables: dict, api: SimpleNamespace, as_of: date) -> dict:
+def execute(code: str, tables: dict, api: SimpleNamespace, as_of: date, sales=None) -> dict:
     """Run candidate code against loaded tables; never raises. Shared by the subprocess and the fork worker."""
     try:
-        ns = {"sql": sql_helper(tables)}
+        ns = {"sql": sql_helper(tables), "sales": sales.at(as_of) if sales is not None else None}
         with contextlib.redirect_stdout(io.StringIO()):
             exec(compile(code, "<candidate>", "exec"), ns)
             if not callable(ns.get("answer")):
@@ -111,8 +128,8 @@ def main() -> None:
     code = sys.stdin.buffer.read().decode("utf-8")  # -I ignores PYTHONIOENCODING; Windows default is cp1252
     sys.stdout.reconfigure(encoding="utf-8")
     try:
-        tables, api = load_shop(pkl, cal_path)
-        res = execute(code, tables, api, as_of)
+        tables, api, sales = load_shop(pkl, cal_path)
+        res = execute(code, tables, api, as_of, sales)
     except Exception:
         res = {"ok": False, "error": traceback.format_exc()[-MAX_ERROR:]}
     print(json.dumps(res, ensure_ascii=False))

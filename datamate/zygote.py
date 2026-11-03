@@ -22,7 +22,7 @@ _POOL: dict[tuple[str, str], list] = {}
 _LOCK = threading.Lock()
 
 
-def _fork_run(code: str, tables: dict, api, as_of: date, timeout: float) -> dict:
+def _fork_run(code: str, tables: dict, api, sales, as_of: date, timeout: float) -> dict:
     from datamate import _runner
 
     t0 = time.time()
@@ -32,7 +32,7 @@ def _fork_run(code: str, tables: dict, api, as_of: date, timeout: float) -> dict
         os.close(r)
         try:
             _runner.limit_memory()
-            data = json.dumps(_runner.execute(code, tables, api, as_of), ensure_ascii=False).encode()
+            data = json.dumps(_runner.execute(code, tables, api, as_of, sales), ensure_ascii=False).encode()
         except BaseException as e:  # noqa: BLE001 - report anything, including MemoryError while serializing
             data = json.dumps({"ok": False, "error": repr(e)}).encode()
         with os.fdopen(w, "wb") as f:
@@ -62,13 +62,13 @@ def _fork_run(code: str, tables: dict, api, as_of: date, timeout: float) -> dict
 def _serve(conn, pkl: str, cal: str) -> None:
     from datamate import _runner
 
-    tables, api = _runner.load_shop(pkl, cal)
+    tables, api, sales = _runner.load_shop(pkl, cal)
     while True:
         msg = conn.recv()
         if msg is None:
             return
         code, as_of, timeout = msg
-        conn.send(_fork_run(code, tables, api, date.fromisoformat(as_of), timeout))
+        conn.send(_fork_run(code, tables, api, sales, date.fromisoformat(as_of), timeout))
 
 
 class _Worker:

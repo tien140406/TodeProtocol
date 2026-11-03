@@ -83,3 +83,16 @@ def test_prompt_normalization_protects_shop_names():
     b = shop({"So": pd.DataFrame({"Hàng": ["Laf Coffee sữa", "Trà đào", "Bạc xỉu"]})})
     user = build_messages("doanh thu laf coffee sữa hqua", date(2026, 11, 1), b, "RB", [], [], [])[-1]["content"]
     assert "laf coffee sữa hôm qua" in user  # 'laf' is a shop word here, not telex for 'là'
+
+
+def test_sales_section_lists_only_recorded_columns():
+    from datetime import date as _d
+    import pandas as pd
+    from datamate.prompt import sales_doc
+    from datamate.sales import Sales
+    so = pd.DataFrame({"Mã": ["A"], "Ngày": pd.to_datetime(["2025-03-01"]), "Hàng": ["x"], "SL": [1], "Tiền": [10]})
+    prof = {"lines": {"table": "So", "order_id": "Mã", "product": "Hàng", "qty": "SL", "amount": "Tiền"},
+            "date": {"table": "So", "column": "Ngày"}}
+    doc = sales_doc(Sales({"So": so}, prof, _d(2025, 3, 31)))
+    assert "sales.valid(s, e)" in doc and "Cột: order, date, day, product, code, qty, base_qty, amount, walk_in, status" in doc
+    assert "Shop không ghi: customer, staff, payment" in doc
