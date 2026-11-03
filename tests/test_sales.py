@@ -142,3 +142,8 @@ def test_orders_lists_every_order_in_period_with_status_and_total(s):
     assert list(o.index) == ["O1", "O2", "O3", "O4", "O5"]
     assert o.loc["O3", "status"] == "cancelled" and o.loc["O4", "status"] == "returned"  # negative line -> returned
     assert o.loc["O1", "amount"] == 80000 and o.loc["O5", "walk_in"] and not o.loc["O1", "walk_in"]
+
+
+def test_null_walk_in_list_in_profile():
+    prof = {**PROFILE, "customer": {"table": "So", "name": "Khách", "walk_in": None}}
+    assert Sales(tables(), prof, AS_OF).revenue(*MARCH) == 195000

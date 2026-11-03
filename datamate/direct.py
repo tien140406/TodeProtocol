@@ -13,7 +13,7 @@ from datamate.unanswerable import question_periods
 
 # words that carry no filter: question glue, shop words, period words, intent words
 _VOCAB = set("""
-co cho toi minh em hoi xem giup gium dum coi check biet tinh hay la gi j bao nhieu bn may nhieu
+co cho toi minh em e anh hoi xem giup gium dum coi check biet tinh hay la gi j bao nhieu bn may nhieu
 ta a nha nhe nhi ha vay z oi voi vs so trong cua ve cac nhung nao duoc dc dat mot tren moi
 cua hang shop tiem quan tong cong ca tat ban ra tien doanh thu % /
 thang nam quy tuan ngay hom nay qua truoc roi vua gan day nhat tu dau den toi het rieng lien do ky cung ngoai trc

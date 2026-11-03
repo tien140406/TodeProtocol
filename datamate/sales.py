@@ -49,7 +49,7 @@ class Sales:
         for role, key in (("customer", "name"), ("staff", "name"), ("payment", "column")):
             spec = profile.get(role)
             df[role] = self._order_field(spec["table"], spec[key]) if spec else None
-        walk = {norm_key(w) for w in (profile.get("customer") or {}).get("walk_in", []) if w}
+        walk = {norm_key(w) for w in (profile.get("customer") or {}).get("walk_in") or [] if w}
         names = df["customer"].dropna().unique()
         df["walk_in"] = df["customer"].map({x: not str(x).strip() or norm_key(x) in walk for x in names}).astype(object).fillna(True).astype(bool)
         df["status"] = self._status()
