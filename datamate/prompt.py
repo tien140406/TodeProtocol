@@ -4,6 +4,7 @@ from datetime import date
 from datamate.linking import EntityHit, normalize_question, shop_words
 from datamate.loader import Business, schema_summary
 from datamate.unanswerable import question_periods
+from datamate.vnlang import unknown_words
 
 CONTRACT = """# Cách trả lời
 Viết đúng MỘT khối ```python, không giải thích trước hay sau khối code. Khối đó chứa hàm:
@@ -61,7 +62,10 @@ def build_messages(question: str, as_of: date, b: Business, rulebook: str, fewsh
     for fs in fewshots:
         parts.append(f"# Ví dụ (shop khác)\nCâu hỏi: {fs['question']}\n```python\n{fs['code']}\n```")
     norm = normalize_question(question, keep=shop_words(b))
+    odd = unknown_words(question, keep=shop_words(b))
     hint = f"\n(đọc là: {norm})" if norm != question.lower().strip() else ""
+    if odd:
+        hint += f"\nTừ chưa nhận ra: {', '.join(odd)} (có thể là viết tắt/teencode hoặc tên riêng; tự suy ra từ ngữ cảnh)"
     if expected_type:
         hint += f"\nKiểu đáp án dự kiến: {expected_type} (đổi nếu câu hỏi rõ ràng cần kiểu khác)"
     resolved = question_periods(question, as_of)

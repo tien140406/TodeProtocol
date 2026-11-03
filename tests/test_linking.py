@@ -3,6 +3,7 @@ from datetime import date
 import pandas as pd
 
 from datamate.linking import link_entities, normalize_question, telex_fold
+from datamate.prompt import build_messages
 from datamate.loader import Business, Table
 
 
@@ -85,3 +86,23 @@ def test_normalize_keeps_product_names():
     n = normalize_question("tháng 3 bán bao nhiêu bình gas Petrolimex 12kg, hộp 5 vỉ x 10 viên")
     assert "gas petrolimex 12kg" in n and "5 vỉ x 10 viên" in n
     assert "laf" in normalize_question("doanh thu Laf Coffee", keep={"laf"})
+
+
+def test_unknown_words_flags_only_unexplained_tokens():
+    from datamate.vnlang import unknown_words
+    assert unknown_words("doanh thu xyzq hôm qua là bao nhiêu") == ["xyzq"]
+    assert unknown_words("bán được bao nhiêu chai 500ml, hộp 5 vỉ x 10 viên, size m") == []
+    assert unknown_words("doanh thu gas petrolimex tháng này", keep={"gas", "petrolimex"}) == []
+    assert unknown_words("doanh thu gas petrolimex tháng này") == ["petrolimex"]  # 'gas' is a known English shop word
+    assert unknown_words("cua hang ban duoc may don nguoi mua") == []  # unaccented Vietnamese is fine
+
+
+def test_prompt_lists_unknown_words():
+    b = shop({"So": pd.DataFrame({"Hàng": ["Trà đào", "Bạc xỉu", "Latte"]})})
+    user = build_messages("dthu qwzx hqua", date(2026, 11, 1), b, "RB", [], [], [])[-1]["content"]
+    assert "Từ chưa nhận ra" in user and "qwzx" in user
+
+
+def test_unknown_words_ignore_codes_and_currency():
+    from datamate.vnlang import unknown_words
+    assert unknown_words("lên giá 105.000đ, nhân viên mã NV002 bán bao nhiêu") == []

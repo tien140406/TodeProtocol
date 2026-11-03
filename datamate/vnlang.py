@@ -90,3 +90,32 @@ def normalize_question(q: str, keep: set[str] | None = None) -> str:
     for rx, rep in _ABBR:
         q = rx.sub(rep, q)
     return q
+
+
+_TONES = set(_TONE.values())
+_FOLD = str.maketrans("ăâêôơưđ", "aaeoou" + "d")
+_ASCII_CLUSTERS = {c.translate(_FOLD) for c in _CLUSTERS}
+# non-Vietnamese words that recur in shop questions (units, sizes, channels); anything else unexplained is flagged
+_KNOWN = {"ml", "l", "kg", "g", "mg", "mcg", "m", "cm", "mm", "x", "s", "xl", "size", "top", "hot", "check", "total",
+          "bill", "cod", "oa", "zalo", "gas", "ok", "shop", "online", "app", "vat", "ship", "voucher", "sale", "combo",
+          "topping", "order", "best", "seller", "revenue", "pin", "aa", "plus", "max", "kids"}
+
+
+def is_syllable(w: str) -> bool:
+    s = "".join(c for c in unicodedata.normalize("NFD", w) if c not in _TONES)
+    s = unicodedata.normalize("NFC", s)
+    on, nucleus, fin = _split(s)
+    return bool(nucleus) and on + nucleus + fin == s and (nucleus in _CLUSTERS or nucleus in _ASCII_CLUSTERS)
+
+
+def unknown_words(q: str, keep: set[str] | None = None) -> list[str]:
+    """Words of the normalized question that are neither Vietnamese syllables, shop words nor known shop jargon."""
+    keep = keep or set()
+    out = []
+    norm = normalize_question(q, keep)
+    for m in _TOKEN.finditer(norm):
+        w = m.group(0)
+        glued = norm[m.start() - 1:m.start()].isdigit() or norm[m.end():m.end() + 1].isdigit()  # 105.000đ, NV002
+        if not glued and w not in keep and w not in _KNOWN and not is_syllable(w) and w not in out:
+            out.append(w)
+    return out
