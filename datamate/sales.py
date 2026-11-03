@@ -93,12 +93,13 @@ class Sales:
             L = L.drop_duplicates(subset=[c for c in L.columns if c != "_source"])
         self.L = L
         order = L[lp["order_id"]].astype(str).str.strip() if lp.get("order_id") else L.index.astype(str).to_series(index=L.index)
-        df = pd.DataFrame({"order": order, "product": L[lp["product"]] if lp.get("product") else None,
+        item = lp.get("product") or lp.get("product_code")  # only a code column: the code is the item
+        df = pd.DataFrame({"order": order, "product": L[item] if item else None,
                            "qty": pd.to_numeric(L[lp["qty"]], errors="coerce").fillna(0) if lp.get("qty") else 0,
                            "amount": pd.to_numeric(L[lp["amount"]], errors="coerce").fillna(0)}, index=L.index)
         df["code"] = L[lp["product_code"]] if lp.get("product_code") else df["product"]
-        self.has_lines = bool(lp.get("product"))
-        if self.has_lines and not lp.get("product_code"):
+        self.has_lines = bool(item)
+        if self.has_lines and not (lp.get("product") and lp.get("product_code")):
             names = self._names_for_codes(df["product"], tables, lp["table"])
             if names is not None:  # lines only carry product codes: show names, keep codes (§9 ties, aliases)
                 df["product"] = df["code"].map(names).fillna(df["code"])
@@ -113,14 +114,23 @@ class Sales:
         names = df["customer"].dropna().unique()
         df["walk_in"] = df["customer"].map({x: not str(x).strip() or norm_key(x) in walk for x in names}).astype(object).fillna(True).astype(bool)
         df.loc[df["walk_in"], "customer"] = None  # walk-in buyers are no customer (§1, §3): never ranked or counted
+        cs = profile.get("customer") or {}
+        code_col = next((c for c in self._tables[cs["table"]].columns if c != cs.get("name")
+                         and re.search(r"^ma (kh|khach)|^customer id$|^id khach", norm_key(c).replace("_", " "))), None)             if cs.get("table") in self._tables else None
+        # §3: with customer codes each code is one customer (same names, different codes: two customers)
+        df["customer_id"] = (self._order_field(cs["table"], code_col).where(df["customer"].notna()) if code_col
+                             else None)
         if df["customer"].notna().any():  # §3: names that differ only in spelling are one customer (most common spelling)
             k = df["customer"].map(_loose)
             canon = df.assign(_k=k).dropna(subset=["customer"]).groupby("_k")["customer"].agg(lambda x: x.mode().iloc[0])
             df["customer"] = k.map(canon).where(df["customer"].notna())
+        if not code_col:
+            df["customer_id"] = df["customer"]
         df["status"] = self._status()
         df["bad"] = df["order"].isin(self._excluded_orders())
         df.loc[df["bad"] & (df["status"] != "cancelled"), "status"] = "returned"  # negative lines, returns table
         df["base_qty"] = self._base_qty(L)
+        df["unit"] = L[lp["unit"]] if lp.get("unit") else None
 
     def at(self, as_of: date) -> "Sales":
         """Same shop seen on another day: construction does not depend on as_of, only the queries do."""
@@ -210,6 +220,11 @@ class Sales:
         return self.with_catalog(v, catalog) if catalog else v
 
     @staticmethod
+    def items(lines: pd.DataFrame) -> pd.DataFrame:
+        """Lines that are goods: fee lines ('Phí phục vụ', 'Phí giao hàng') count in revenue but are no item (rulebook)."""
+        return lines[~lines["product"].map(lambda x: pd.notna(x) and norm_key(x).startswith("phi "))]
+
+    @staticmethod
     def match(series: pd.Series, value) -> pd.Series:
         """Mask of cells equal to value ignoring case, accents, spaces and punctuation ('PEPSI 330 ml' = 'Pepsi 330ml')."""
         key = _loose(value)
@@ -269,8 +284,8 @@ class Sales:
     def best_sellers(self, s, e, k: int = 1) -> list[str]:
         if not self.has_lines:
             return []
-        v = self.valid(s, e)
-        key = v["code"].map(lambda c: norm_key(c).replace(" ", "")).rename("key")  # one product may be spelled several ways ('Pepsi 330ml' / 'Pepsi 330 ml')
+        v = self.items(self.valid(s, e))
+        key = v["code"].map(lambda c: norm_key(c).replace(" ", "")).rename("key")  # 'Pepsi 330ml' = 'Pepsi 330 ml'
         g = v.groupby(key).agg(qty=("base_qty", "sum"), code=("code", "first"),
                                product=("product", lambda x: x.mode().iloc[0]))
         g = g.sort_values(["qty", "code"], ascending=[False, True])  # §9 ties: code ascending
@@ -289,6 +304,11 @@ class Sales:
     def growth(self, cur: tuple, prev: tuple) -> float | None:
         r0 = self.revenue(*prev)
         return _half_up((self.revenue(*cur) - r0) / r0 * 100, 2) if r0 else None
+
+    def base_units(self) -> dict:
+        """{product: base unit} from lines sold in the base unit (qty == base qty); products never sold so are absent."""
+        d = self.df[self.df["unit"].notna() & (self.df["qty"] == self.df["base_qty"]) & (self.df["qty"] > 0)]
+        return {p: u.mode().iloc[0] for p, u in d.groupby("product")["unit"]} if len(d) else {}
 
     @_period(1)
     def revenue_by(self, kind: str, s, e) -> dict:

@@ -195,3 +195,7 @@ def test_catalog_join_through_a_bridge_table():
     t["Thuoc"] = pd.DataFrame({"SKU": ["X2", "X3", "X9"], "Kê đơn": [False, True, True]})
     v = Sales(t, PROFILE, AS_OF).valid(*MARCH, catalog="Thuoc")  # lines carry names, the drug list only SKUs
     assert v.loc[v["Kê đơn"].fillna(False).astype(bool), "amount"].sum() == 90000
+
+
+def test_base_units_from_lines_sold_in_the_base_unit(s):
+    assert s.base_units() == {"Cà phê": "ly", "Trà đào": "ly"}  # Bánh only sold by the box: unknown

@@ -27,6 +27,14 @@ def s():
     ("tháng 3/2025 ngày nào cửa hàng bán được nhiều tiền nhất", {"type": "date", "answer": "2025-03-03"}),
     ("mặt hàng bán chạy nhất tháng 3/2025 là gì", {"type": "string", "answer": "Bánh"}),
     ("top 2 sp bán nhiều nhất tháng 3/2025", {"type": "list", "answer": ["Bánh", "Cà phê"]}),
+    ("doanh thu tháng 2/2025 và tháng 3/2025 lần lượt là bao nhiêu", {"type": "list", "answer": [120000, 195000]}),
+    ("tháng nào doanh thu cao nhất trong 2 tháng 2/2025, 3/2025", {"type": "date", "answer": "2025-03"}),
+    ("khách nào chi nhiều tiền nhất tháng 3/2025", {"type": "string", "answer": "An"}),
+    ("tháng 3/2025 có bao nhiêu khách mua từ 1 đơn trở lên", {"type": "number", "answer": 2}),
+    ("tháng 3/2025 có mấy đơn có doanh thu từ 50.000 đồng trở lên", {"type": "number", "answer": 2}),  # O1 80k, O5 90k
+    ("tháng 3/2025 có mấy ngày đạt doanh thu từ 80.000 đồng trở lên", {"type": "number", "answer": 2}),
+    ("tháng 3/2025 bán được bao nhiêu ly Cà phê", {"type": "number", "answer": 3}),
+    ("dthu 2 tháng liền nhau kết thúc ở tháng 3/2025 là bao nhiêu mỗi tháng", {"type": "list", "answer": [120000, 195000]}),
 ])
 def test_route_core_intents(s, q, exp):
     assert route(q, AS_OF, s) == exp
@@ -36,8 +44,8 @@ def test_route_core_intents(s, q, exp):
     "doanh thu tháng 3/2025 của khách An là bao nhiêu",          # customer filter: not handled here
     "doanh thu các đơn trả bằng tiền mặt tháng 3/2025",           # payment filter
     "doanh thu ca sáng tháng 3/2025",                              # shift filter
+    "tháng 3/2025 bán được bao nhiêu ly",  # Bánh's base unit is unknown (only sold by the box): it might be 'ly'
     "đến hết ngày 31/03/2025 khách còn nợ bao nhiêu",              # debt: other intent
-    "doanh thu tháng 2/2025 và tháng 3/2025 lần lượt là bao nhiêu",  # two periods, list answer
 ])
 def test_route_declines_what_it_cannot_answer_exactly(s, q):
     assert route(q, AS_OF, s) is None

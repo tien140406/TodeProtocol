@@ -80,7 +80,8 @@ def question_periods(q: str, as_of: date) -> list[tuple[str, tuple]]:
     """Every period the question names, resolved per rulebook §2: [(label, (start, end))]; start None = cumulative."""
     s = telex_fold(normalize_question(q))
     relative = [
-        (re.compile(rf"tu (dau nam|ngay 0?1/0?1|0?1/0?1)( nay)?( (toi|den) (het )?{_TODAY})?"), lambda m: ("từ đầu năm", P.ytd(as_of))),
+        (re.compile(rf"tu (dau nam|ngay 0?1/0?1|0?1/0?1)( nam nay| nay)?( (toi|den) (het )?{_TODAY})?"),
+         lambda m: ("từ đầu năm", P.ytd(as_of))),
         (re.compile(rf"(tu dau thang nay|tu dau thang|thang nay)( (toi|den) (het )?{_TODAY})?"),
          lambda m: ("tháng này", P.this_month(as_of))),
         (re.compile(r"\btuan nay\b"), lambda m: ("tuần này", P.this_week(as_of))),

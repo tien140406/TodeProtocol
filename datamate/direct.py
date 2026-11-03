@@ -21,7 +21,7 @@ ta a nha nhe nhi ha vay z oi voi vs so trong cua ve cac nhung nao duoc dc dat mo
 cua hang shop tiem quan tong cong ca tat ban ra tien doanh thu % /
 thang nam quy tuan ngay hom nay qua truoc roi vua gan day nhat tu dau den toi het rieng lien do ky cung ngoai trc
 don bill hang hoa bi da huy trung binh mang ti ty le phan tram tang giam thay doi
-chay sp san pham top liet ke ke sao cao hon kem dem o
+chay sp san pham top liet ke ke sao cao hon kem dem o hot chi truong xet theo
 """.split())
 
 _TOP_DAY = re.compile(r"\bngay nao\b.*\b(nhieu tien|doanh thu cao|ban dat|cao nhat)|\b(nhieu tien|doanh thu cao|ban dat)\b.*\bngay nao\b")
@@ -30,8 +30,9 @@ _CANCELLED = re.compile(r"\bhuy\b")
 _GROWTH = re.compile(r"\b(tang|giam|thay doi|hon hay kem|hon kem)\b")
 _PCT = re.compile(r"%|phan tram")
 _AVG = re.compile(r"\b(trung binh|binh quan)\b")
-_ORDERS = re.compile(r"\b(don|bill)\b")
-_BEST = re.compile(r"\bban (chay|nhieu) nhat\b")
+_ORDERS = re.compile(r"\b(don|bill|order)\b")
+_BEST = re.compile(r"\bban (chay|nhieu|duoc nhieu|dc nhieu) nhat\b|\b(hang|sp|san pham) (chay|hot) nhat\b|\bhot nhat\b"
+                   r"|\bchay nhat\b")
 _REVENUE = re.compile(r"\bdoanh thu\b|\bban (duoc|dc|ra)?\s*(bao nhieu|bn|may) tien\b|\bbao nhieu tien\b")
 _TOP_K = re.compile(r"\b(?:top|liet ke|cho toi|cho minh)?\s*(\d+) (?:mat hang|sp|san pham|hang)\b|\btop (\d+)\b")
 _PREV = re.compile(r"\b(thang|ky) (lien )?(truoc|trc|roi)( do)?\b")
@@ -39,7 +40,7 @@ _LAST_YEAR = re.compile(r"\bcung ky nam (ngoai|truoc|trc)\b|\bnam (ngoai|truoc)\
 
 
 _NUMBERED = re.compile(r"\b\d{1,2}/\d{1,2}/\d{4}\b|\b\d{1,2}/\d{4}\b|\b(thang|quy) \d{1,2}(/\d{4}| nam \d{4})?\b|\b\d+ ngay\b"
-                       r"|\btop \d+\b|\b\d+ (mat hang|sp|san pham|hang)\b")
+                       r"|\btop \d+\b|\b\d+ (mat hang|sp|san pham|hang)\b|\b\d{1,2}/\d{1,2}\b")
 
 
 def _text(q: str) -> str:
@@ -74,10 +75,14 @@ def _periods(q: str, s: str, as_of: date) -> list[tuple[str, tuple]]:
 
 
 def route(q: str, as_of: date, sales: Sales) -> dict | None:
-    """{'type', 'answer'} for a plain core question, or None when it is not one (or the data can't say)."""
+    """{'type', 'answer'} for a question the library answers exactly, or None (the LLM path takes it)."""
     s = _text(q)
-    if not _understood(s):
-        return route_filtered(q, s, as_of, sales)
+    r = _route_plain(q, s, as_of, sales) if _understood(s) else route_filtered(q, s, as_of, sales)
+    return r if r is not None else route_more(q, s, as_of, sales)
+
+
+def _route_plain(q: str, s: str, as_of: date, sales: Sales) -> dict | None:
+    """Whole-shop revenue, orders, growth, cancel rate, top day, best sellers over one period."""
     ps = _periods(q, s, as_of)
     if _GROWTH.search(s) and _PCT.search(s) and _REVENUE.search(s):
         if len(ps) == 2:
@@ -140,7 +145,8 @@ _PAY_Q = re.compile(r"(?:cac )?(?:don )?(?:tra|thanh toan) (?:bang|qua) (tien ma
                     r"thu ho|the|quet the|ghi no)\b")
 _CUST_Q = re.compile(r"(?:(?:cac )?don (?:cua )?|tu )?khach (?:hang )?(?:thuoc )?nhom ((?:[a-z0-9]+ ?){1,4})")
 _GROUP_Q = re.compile(r"(?:cac )?(?:mat hang |thuoc |san pham |hang )?(?:thuoc )?nhom (?:hang (?:hoa )?)?((?:[a-z0-9]+ ?){1,5})")
-_RX_Q = re.compile(r"(?:cac )?(?:mat )?(?:thuoc|hang) (khong )?(?:phai )?ke don|(tru) (?:cac )?thuoc ke don ra")
+_RX_Q = re.compile(r"(?:cac )?(?:mat )?(?:thuoc|hang) (khong )?(?:phai )?ke don|(tru) (?:cac )?thuoc ke don ra"
+                   r"|(?:cac )?(?:mat )?(?:thuoc|hang) (khong) can (?:ke )?don(?: (?:cua )?bac si)?")
 _INGR_Q = re.compile(r"(?:cac )?thuoc (?:co )?(?:hoat chat|chua) ((?:[a-z0-9]+ ?){1,8})")
 
 
@@ -200,7 +206,7 @@ def _payment_filter(sales: Sales, m):
 
 
 def _rx_filter(sales: Sales, m):
-    neg = bool(m[1] or m[2])  # 'không kê đơn', 'trừ thuốc kê đơn ra ... các mặt hàng còn lại'
+    neg = bool(m[1] or m[2] or m[3])  # 'không kê đơn', 'trừ thuốc kê đơn ra ... còn lại', 'không cần đơn bác sĩ'
     for tb, df in sales._tables.items():
         col = next((c for c in df.columns if re.search(r"ke don|theo don", _colfold(c))
                     and (pd.api.types.is_bool_dtype(df[c]) or set(df[c].dropna().unique()) <= {0, 1})), None)
@@ -284,4 +290,202 @@ def route_filtered(q: str, s: str, as_of: date, sales: Sales) -> dict | None:
         return {"type": "number", "answer": money[0]}
     if _ORDERS.search(rest):
         return {"type": "number", "answer": int(v.loc[masks[0], "order"].nunique())}
+    return None
+
+
+# ---- several months, customers, thresholds, quantities in a unit ----
+_MORE_VOCAB = _FILTER_VOCAB | set("""luon lien tuc sau ghi ba hai bon khach ai nguoi nao mua chi tieu lan it nhat tro len tren
+xuat hien mat o bill moi tinh theo khac nhau cao thap dan tung lon hon khong nhau tiep ket thuc cu xet thoi gian""".split())
+_MONTHS_ENDING = re.compile(r"\b(\d+|ba|hai|bon|sau) thang (?:lien (?:nhau|tiep) )?ket thuc (?:o |vao |tai )?thang (\d{1,2})"
+                            r"(?:/| nam )(\d{4})\b")
+_WORD_NUM = {"hai": 2, "ba": 3, "bon": 4, "sau": 6}
+_MONTH_AT = re.compile(r"\b(?:thang )?(\d{1,2})(?:/| nam )(\d{4})\b")
+_MONTH_RANGE = re.compile(r"\btu thang (\d{1,2})(?:/| nam )(\d{4}) (?:toi|den) (?:het )?thang (\d{1,2})(?:/| nam )(\d{4})\b")
+_THRESHOLD = r"(?:it nhat|tu|tren|>=|≥|>)\s*"
+_NUM = r"(\d[\d.,]*\s*(?:trieu|tr|k|nghin|ngan|d|dong)?)"
+
+
+def _raw(q: str) -> str:
+    return re.sub(r"\s+", " ", telex_fold(normalize_question(q))).strip()
+
+
+def _rest_ok(s: str, *patterns: str) -> bool:
+    for p in patterns:
+        s = re.sub(p, " ", s)
+    return _understood(s, _MORE_VOCAB)
+
+
+def _one_period(q, s, as_of):
+    ps = list(dict.fromkeys(p for _, p in _periods(q, s, as_of)))
+    return ps[0] if len(ps) == 1 and ps[0][0] is not None else None
+
+
+def _months(s: str) -> list[tuple[int, int]]:
+    m = _MONTHS_ENDING.search(s)
+    if m:  # '3 tháng liền nhau kết thúc ở tháng 5/2026'
+        n, y, mo = _WORD_NUM.get(m[1]) or int(m[1]), int(m[3]), int(m[2])
+        out = []
+        for _ in range(min(n, 24)):
+            out.insert(0, (y, mo))
+            y, mo = (y - 1, 12) if mo == 1 else (y, mo - 1)
+        return out
+    m = _MONTH_RANGE.search(s)
+    if m:
+        y, mo, y2, mo2 = int(m[2]), int(m[1]), int(m[4]), int(m[3])
+        out = []
+        while (y, mo) <= (y2, mo2) and len(out) < 24:
+            out.append((y, mo))
+            y, mo = (y + 1, 1) if mo == 12 else (y, mo + 1)
+        return out
+    return list(dict.fromkeys((int(y), int(mo)) for mo, y in _MONTH_AT.findall(s) if 1 <= int(mo) <= 12))
+
+
+def _route_months(s: str, sales: Sales) -> dict | None:
+    """Revenue over several named months: one figure each, the best/worst month, or 'kept rising'."""
+    ms = _months(s)
+    if len(ms) < 2 or not _REVENUE.search(s):
+        return None
+    if not _rest_ok(s, _MONTHS_ENDING.pattern, r"\b(\d+|ba|hai|bon) (?=thang\b)", _MONTH_RANGE.pattern, _MONTH_AT.pattern,
+                    r"\bghi \d+ so\b", r"\b(\d+|ba|hai|bon) thang\b", r"\bthang (nao|truoc|trc|sau|cu|moi)\b",
+                    r"\b(lien tiep|lien nhau)\b"):
+        return None
+    if re.search(r"\b(co|khong)\b", s) and not re.search(r"\b(lien tuc|luon|dan)\b", s):
+        return None  # 'có ... không' only for the rising/falling question
+    pers = [P.month(y, m) for y, m in ms]
+    if any(not sales.order_count(*p) for p in pers):
+        return None  # a month without sales: outside the data, the unanswerable rules decide
+    rev = [sales.revenue(*p) for p in pers]
+    if re.search(r"\bthang nao\b", s) and re.search(r"\b(cao|nhieu|lon) nhat\b", s):
+        i = max(range(len(rev)), key=lambda i: (rev[i], -i))
+        return {"type": "date", "answer": f"{ms[i][0]}-{ms[i][1]:02d}"}
+    if re.search(r"\bthang nao\b", s) and re.search(r"\b(thap|it) nhat\b", s):
+        i = min(range(len(rev)), key=lambda i: (rev[i], i))
+        return {"type": "date", "answer": f"{ms[i][0]}-{ms[i][1]:02d}"}
+    if re.search(r"\btang lien tuc\b|\bluon cao hon\b|\btang dan\b", s):
+        return {"type": "boolean", "answer": all(a < b for a, b in zip(rev, rev[1:]))}
+    if re.search(r"\bgiam lien tuc\b|\bluon thap hon\b|\bgiam dan\b", s):
+        return {"type": "boolean", "answer": all(a > b for a, b in zip(rev, rev[1:]))}
+    if re.search(r"\b(moi thang|tung thang|lan luot|theo thu tu|thu tu thoi gian|liet ke)\b", s) and not _PCT.search(s):
+        return {"type": "list", "answer": rev}
+    return None
+
+
+def _top_k(s: str) -> tuple[int, bool]:
+    m = re.search(r"\btop (\d{1,2})\b|(?<![/\d])\b(\d{1,2}) khach\b|\bliet ke (\d{1,2})\b", s)  # not '6/2025 khách'
+    return (int(next(g for g in m.groups() if g)), True) if m else (1, False)
+
+
+def _ranked(counts: pd.Series, k: int) -> list:
+    """Highest first; ties by key ascending (rulebook §9)."""
+    df = counts.rename("v").reset_index()
+    return df.sort_values(["v", df.columns[0]], ascending=[False, True]).iloc[:k, 0].tolist()
+
+
+def _route_customers(q: str, s: str, raw: str, as_of: date, sales: Sales) -> dict | None:
+    if not re.search(r"\bkhach\b", s) or not sales.df["customer"].notna().any():
+        return None
+    per = _one_period(q, s, as_of)
+    if per is None:
+        return None
+    v = sales.valid(*per)
+    v = v[v["customer"].notna()]  # walk-in buyers are no customer (§1)
+    if v.empty:
+        return None
+    k, listed = _top_k(s)
+    glue = (r"\btop \d+\b", r"(?<![/\d])\b\d{1,2} khach\b", r"\bliet ke \d+\b", r"\bkhach hang\b", r"\b(ai|nao|la ai)\b",
+            r"\bco tong tien mua cao nhat\b")
+    names = v.groupby("customer_id")["customer"].agg(lambda x: x.mode().iloc[0])
+    if re.search(r"\bmua (nhieu|nhiu) (lan|don|don hang) nhat\b|\bso don( mua)? (nhieu|nhiu) nhat\b|\bnhieu don nhat\b", s) \
+            and _rest_ok(s, *glue, r"\btinh theo so don\b", r"\bco so don\b"):
+        top = [names[c] for c in _ranked(v.groupby("customer_id")["order"].nunique(), k)]
+    elif re.search(r"\b(chi tieu|chi|mua) (nhieu|nhiu) (tien )?nhat\b|\btong tien mua cao nhat\b", s) and _rest_ok(s, *glue):
+        top = [names[c] for c in _ranked(v.groupby("customer_id")["amount"].sum(), k)]
+    else:
+        m = re.search(rf"\bmua {_THRESHOLD}(\d+) (?:don|lan)", raw)
+        if not m or not _rest_ok(s, r"\b(da )?mua ((it nhat|tu|tren) )?\d+ (don|lan)( tro len| khac nhau)?\b",
+                                 r"\bso khach( hang)?( da mua( hang)?)?\b", r"\bkhach( hang)?\b"):
+            return None
+        n = int(m[1]) + (1 if re.search(r"(tren|>)\s*\d", m[0]) and not re.search("tro len", raw) else 0)
+        orders = v.groupby("customer_id")["order"].nunique()
+        hit = int((orders >= n).sum())
+        if _PCT.search(s):
+            return {"type": "percent", "answer": _half_up(hit / len(orders) * 100, 2)}
+        return {"type": "number", "answer": hit}
+    if len(top) < k:
+        return None
+    return {"type": "list", "answer": top} if listed or k > 1 else {"type": "string", "answer": top[0]}
+
+
+def _route_thresholds(q: str, s: str, raw: str, as_of: date, sales: Sales) -> dict | None:
+    from datamate.cleaners import parse_number
+    per = _one_period(q, s, as_of)
+    if per is None:
+        return None
+    v = sales.valid(*per)
+    if v.empty:
+        return None
+    m = re.search(rf"(?:mat hang|sp|san pham)\b.*?(?:o|trong|co mat o|co mat trong|xuat hien trong|xuat hien o) "
+                  rf"{_THRESHOLD}?(\d+) (?:don|bill)", raw)
+    if m and _rest_ok(s, r"\b(mat hang|sp|san pham)\b.*\b(don|bill)( hang)?( khac nhau)?( tro len)?\b"):
+        n = int(m[1])
+        items = sales.items(v)
+        key = items["code"].map(_fold).str.replace(" ", "")  # spellings of one item count together
+        return {"type": "number", "answer": int((items.groupby(key)["order"].nunique() >= n).sum())}
+    m = re.search(rf"\b(don|ngay)\b.*?(?:doanh thu|tien hang|gia tri|ban (?:duoc|dc))(?: ca ngay| cua don)?(?: dat)? "
+                  rf"{_THRESHOLD}?{_NUM}", raw)
+    if m and _rest_ok(s, r"\b(don|ngay)\b.*\b(doanh thu|tien hang|gia tri|ban (duoc|dc))\b.*$"):
+        x = parse_number(m[2].replace(" ", ""))
+        if x is None or not re.search(r"(tro len|>=|≥|it nhat|tu)", m[0] + raw[m.end():m.end() + 12]):
+            return None
+        key = "order" if m[1] == "don" else "day"
+        tot = v.groupby(key)["amount"].sum()
+        return {"type": "number", "answer": int((tot >= x).sum())}
+    return None
+
+
+def _route_units(q: str, s: str, as_of: date, sales: Sales) -> dict | None:
+    """'bán được bao nhiêu kg Nếp cái': base-unit quantity, only when the asked unit is the item's base unit."""
+    if not sales.has_lines or not sales.df["unit"].notna().any():
+        return None
+    bases = {p: _fold(u) for p, u in sales.base_units().items()}
+    units = set(bases.values())
+    m = re.search(r"\b(?:bao nhieu|may|so) (\w+)\b", s)
+    if not m or m[1] not in units:
+        return None
+    unit = m[1]
+    per = _one_period(q, s, as_of)
+    if per is None:
+        return None
+    pf = _product_filter(sales, s, [m.span()])
+    if pf:
+        if not _rest_ok(s[:pf[1]] + " " + s[pf[2]:], rf"\b(bao nhieu|may|so) {unit}\b", r"\bmat hang\b"):
+            return None
+        v = sales.valid(*per)
+        sold = v[pf[0](v).to_numpy(dtype=bool)]
+        prods = set(sold["product"])
+        if not prods or any(bases.get(p) != unit for p in prods):
+            return None
+        q_ = sold["base_qty"].sum()
+        return {"type": "number", "answer": int(q_) if float(q_).is_integer() else float(q_)}
+    size = re.search(r"\bsize (s|m|l|xl)\b", s)
+    if _rest_ok(s, rf"\b(bao nhieu|may|so) {unit}\b", rf"\btheo {unit}\b", r"\bsize (s|m|l|xl)\b",
+                r"\b(cong|tinh) (moi|tat ca|cac|tat ca cac) (mat hang|mon|loai do uong|loai)\b", r"\b(quan|mon)\b"):
+        v = sales.items(sales.valid(*per))  # rulebook: every item whose base unit is <unit>, big units included
+        if any(p not in bases for p in set(v["product"])):
+            return None  # an item whose base unit we do not know could belong to the sum
+        keep = v["product"].map(bases) == unit
+        if size:  # 'ly size M': items named '... (M)'
+            keep &= v["product"].map(lambda p: _fold(p).endswith(" " + size[1]))
+        q_ = v.loc[keep, "base_qty"].sum()
+        return {"type": "number", "answer": int(q_) if float(q_).is_integer() else float(q_)}
+    return None
+
+
+def route_more(q: str, s: str, as_of: date, sales: Sales) -> dict | None:
+    raw = _raw(q)
+    for f in (lambda: _route_months(s, sales), lambda: _route_customers(q, s, raw, as_of, sales),
+              lambda: _route_thresholds(q, s, raw, as_of, sales), lambda: _route_units(q, s, as_of, sales)):
+        r = f()
+        if r is not None:
+            return r
     return None
