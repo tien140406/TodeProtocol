@@ -131,7 +131,7 @@ def _route_plain(q: str, s: str, as_of: date, sales: Sales) -> dict | None:
 
 
 # ---- questions with filters: payment method, customer group, product group / ingredient / prescription, product ----
-_FILTER_VOCAB = _VOCAB | set("chiem trong dong gop phan tu cua ca moi loai lan luot ben va so voi ban thu mua nha thuoc bang con lai"
+_FILTER_VOCAB = _VOCAB | set("chiem trong dong gop phan tu cua ca moi loai lan luot ben va so voi ban thu mua nha thuoc bang con lai chenh lech thi"
                               .split())
 _SHARE = re.compile(r"\b(chiem|t[iy] trong|dong gop|phan cua|t[iy] le (doanh thu|dthu))\b|\bbang (bao nhieu|bn|may) (%|phan tram)")
 _LIST = re.compile(r"\b(moi loai|lan luot|moi ben)\b")
@@ -205,6 +205,18 @@ def _payment_filter(sales: Sales, m):
     return (lambda v: v["payment"].isin(keep)), m.end()
 
 
+_SHIFT_Q = re.compile(r"(?:rieng )?ca (sang|chieu)\b")
+_SHIFTS = {"sang": (6, 13), "chieu": (14, 21)}  # rulebook: morning 06:00-13:59, afternoon 14:00-21:59, by creation time
+
+
+def _shift_filter(sales: Sales, m):
+    hour = sales.df["hour"]
+    if hour is None or not hour.notna().any():
+        return None  # the shop records no time of day
+    lo, hi = _SHIFTS[m[1]]
+    return (lambda v: v["hour"].between(lo, hi)), m.end()
+
+
 def _rx_filter(sales: Sales, m):
     neg = bool(m[1] or m[2] or m[3])  # 'không kê đơn', 'trừ thuốc kê đơn ra ... còn lại', 'không cần đơn bác sĩ'
     for tb, df in sales._tables.items():
@@ -234,9 +246,10 @@ def _product_filter(sales: Sales, s: str, taken: list):
 
 
 def _find_filters(s: str, sales: Sales):
-    """[(start, end, mask_fn, kind)] in question order, or None when a filter is visible but cannot be resolved exactly."""
+    """[(start, end, mask_fn, kind, shift name)] in question order, or None when a filter is visible but cannot be resolved exactly."""
     found = []
-    for kind, rx, make in (("payment", _PAY_Q, lambda m: _payment_filter(sales, m)),
+    for kind, rx, make in (("shift", _SHIFT_Q, lambda m: _shift_filter(sales, m)),
+                           ("payment", _PAY_Q, lambda m: _payment_filter(sales, m)),
                            ("customer", _CUST_Q, lambda m: _attr_filter(sales, m, ("customer",))),
                            ("rx", _RX_Q, lambda m: _rx_filter(sales, m)),
                            ("ingredient", _INGR_Q, lambda m: _attr_filter(sales, m, ("code", "product"), r"hoat chat|thanh phan")),
@@ -247,10 +260,10 @@ def _find_filters(s: str, sales: Sales):
             r = make(m)
             if r is None:
                 return None
-            found.append((m.start(), r[1], r[0], kind))
+            found.append((m.start(), r[1], r[0], kind, m[1] if kind == "shift" else None))
     pf = _product_filter(sales, s, [f[:2] for f in found])
     if pf:
-        found.append((pf[1], pf[2], pf[0], "product"))
+        found.append((pf[1], pf[2], pf[0], "product", None))
     return sorted(found, key=lambda x: x[0])
 
 
@@ -265,7 +278,8 @@ def route_filtered(q: str, s: str, as_of: date, sales: Sales) -> dict | None:
     if not _understood(rest, _FILTER_VOCAB):
         return None
     ps = list(dict.fromkeys(p for _, p in _periods(q, s, as_of)))  # 'tháng này ... tháng này' is one period
-    if len(ps) != 1 or ps[0][0] is None or _GROWTH.search(rest) or _CANCELLED.search(rest):
+    shift_cmp = [f[3] for f in fs] == ["shift", "shift"]
+    if len(ps) != 1 or ps[0][0] is None or (_GROWTH.search(rest) and not shift_cmp) or _CANCELLED.search(rest):
         return None
     a, b = ps[0]
     v = sales.valid(a, b)
@@ -273,8 +287,16 @@ def route_filtered(q: str, s: str, as_of: date, sales: Sales) -> dict | None:
         return None
     masks = [f[2](v).to_numpy(dtype=bool) for f in fs]
     money = [int(_half_up(v.loc[mk, "amount"].sum())) for mk in masks]
+    kinds = [f[3] for f in fs]
+    if kinds == ["shift", "shift"] and _PCT.search(rest) and re.search(r"\b(chenh|so voi|so|hon|tang|giam)\b", rest):
+        # rulebook: compare the afternoon shift with the morning one, the morning shift is the base
+        by = "order" if re.search(r"\bso don\b|\bbill\b", rest) else "amount"
+        val = {f[4]: (v.loc[mk, "order"].nunique() if by == "order" else v.loc[mk, "amount"].sum()) for f, mk in zip(fs, masks)}
+        if not val.get("sang") or "chieu" not in val:
+            return None
+        return {"type": "percent", "answer": _half_up((val["chieu"] - val["sang"]) / val["sang"] * 100, 2)}
     if len(fs) > 1:  # 'doanh thu đơn COD và đơn ví điện tử': one figure per filter, in question order
-        same_kind = len({f[3] for f in fs}) == 1
+        same_kind = len(set(kinds)) == 1
         return {"type": "list", "answer": money} if same_kind and _REVENUE.search(rest) and not _PCT.search(rest) else None
     if _SHARE.search(rest) and (_PCT.search(rest) or re.search(r"t[iy] trong", rest)):
         total = sales.revenue(a, b)

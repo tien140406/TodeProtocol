@@ -131,6 +131,7 @@ class Sales:
         df.loc[df["bad"] & (df["status"] != "cancelled"), "status"] = "returned"  # negative lines, returns table
         df["base_qty"] = self._base_qty(L)
         df["unit"] = L[lp["unit"]] if lp.get("unit") else None
+        df["hour"] = self._created_hour()
 
     def at(self, as_of: date) -> "Sales":
         """Same shop seen on another day: construction does not depend on as_of, only the queries do."""
@@ -139,6 +140,22 @@ class Sales:
         return c
 
     # ---- construction helpers ----
+    _CREATED = (r"(thoi gian|gio) (tao|lap)( don)?$", r"^gio( tao don| ban)?$", r"^thoi diem", r"^thoi gian$")
+
+    def _created_hour(self) -> pd.Series | None:
+        """Hour the order was created (rulebook: shifts go by creation time), from the first time-of-day column found."""
+        tables = [self._lines_table] + ([self.p["orders"]["table"]] if self.p.get("orders") else [])
+        for rx in self._CREATED:
+            for tb in tables:
+                for c in self._tables[tb].columns:
+                    if not re.search(rx, norm_key(re.sub(r"(?<=[a-z])(?=[A-Z])", " ", str(c))).replace("_", " ")):
+                        continue
+                    ts = pd.to_datetime(self._order_field(tb, c), errors="coerce")
+                    ok = ts.dropna()
+                    if len(ok) and ((ok.dt.hour > 0) | (ok.dt.minute > 0)).mean() > 0.5:
+                        return ts.dt.hour
+        return None
+
     @staticmethod
     def _names_for_codes(products: pd.Series, tables: dict, own: str) -> dict | None:
         """{code: name} from a product table when the lines' product column holds codes like 'SP0012'."""

@@ -199,3 +199,11 @@ def test_catalog_join_through_a_bridge_table():
 
 def test_base_units_from_lines_sold_in_the_base_unit(s):
     assert s.base_units() == {"Cà phê": "ly", "Trà đào": "ly"}  # Bánh only sold by the box: unknown
+
+
+def test_created_hour_drives_shifts():
+    so = pd.DataFrame({"Mã": ["A", "B"], "Ngày": pd.to_datetime(["2025-03-01"] * 2),
+                       "Giờ": pd.to_datetime(["2025-03-01 09:15", "2025-03-01 15:40"]), "Tiền": [10, 30]})
+    prof = {"lines": {"table": "So", "order_id": "Mã", "product": None, "qty": None, "amount": "Tiền"},
+            "date": {"table": "So", "column": "Ngày"}}
+    assert Sales({"So": so}, prof, AS_OF).df["hour"].tolist() == [9, 15]
