@@ -18,7 +18,7 @@ from datamate.agent import Context
 from datamate.fewshot import load_bank
 from datamate.llm import LLM
 from datamate.run import solve as run_solve
-from datamate.loader import cache_path, load_all
+from datamate.loader import cache_path, load_all, profile_path
 from datamate.profile import shop_sales
 from datamate.scorer import score_file
 
@@ -62,7 +62,7 @@ def main() -> None:
     ctxs = {b: Context(loaded[b], cache_path(a.split / "data" / b, CACHE), a.split / "calendar.csv", rulebook) for b in shops}
     llm = LLM(a.base_url, a.model)
     for b in shops:  # same deterministic path as the submission (profiles cached like run.main does)
-        s, probs = shop_sales(ctxs[b].business, llm, CACHE / "profiles" / f"{ctxs[b].pkl.stem}.json", date.today())
+        s, probs = shop_sales(ctxs[b].business, llm, profile_path(ctxs[b].pkl), date.today())
         ctxs[b] = dataclasses.replace(ctxs[b], sales=s)
         print(f"profile {b}: {'OK' if s is not None else ' | '.join(probs)}", flush=True)
     bank = load_bank(a.fewshot)
