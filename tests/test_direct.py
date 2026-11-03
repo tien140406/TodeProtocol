@@ -36,3 +36,42 @@ def test_route_core_intents(s, q, exp):
 ])
 def test_route_declines_what_it_cannot_answer_exactly(s, q):
     assert route(q, AS_OF, s) is None
+
+
+@pytest.fixture
+def shop_with_catalogs():
+    import pandas as pd
+    from tests.test_sales import tables
+    t = tables()
+    t["So"] = t["So"].assign(**{"TT toán": ["Tiền mặt", None, "Chuyển khoản", "Chuyển khoản", "Tiền mặt", "Tiền mặt",
+                                           "Tiền mặt", "Thu hộ (COD)", "Tiền mặt", "Tiền mặt"]})
+    t["SP"] = pd.DataFrame({"Tên hàng": ["Cà phê", "Trà đào", "Bánh"], "SKU": ["X1", "X2", "X3"],
+                            "Nhóm hàng": ["đồ uống", "đồ uống", "bánh ngọt"]})
+    t["Thuoc"] = pd.DataFrame({"SKU": ["X2", "X3", "X9"], "Hoạt chất": ["A", "B", "C"], "BanTheoDon": [0, 1, 1]})
+    t["KH"] = pd.DataFrame({"Tên": ["An", "Bình", "Chi"], "Nhóm": ["thân thiết", "sỉ", "thân thiết"]})
+    prof = {**PROFILE, "payment": {"table": "So", "column": "TT toán"}}
+    return Sales(t, prof, AS_OF)
+
+
+@pytest.mark.parametrize("q,exp", [
+    ("doanh thu các đơn trả bằng tiền mặt tháng 3/2025", {"type": "number", "answer": 80000}),   # O1 (O5 is COD)
+    ("dthu cac don tra bang ck thang 3/2025 chiem bao nhieu %", {"type": "percent", "answer": 12.82}),  # 25000/195000
+    ("tháng 3/2025 doanh thu các đơn trả bằng tiền mặt và các đơn trả bằng chuyển khoản mỗi loại bao nhiêu",
+     {"type": "list", "answer": [80000, 25000]}),
+    ("tháng 3/2025 nhóm đồ uống bán được bao nhiêu tiền", {"type": "number", "answer": 105000}),
+    ("doanh thu từ khách nhóm thân thiết tháng 3/2025", {"type": "number", "answer": 80000}),  # An; Chi's order returned
+    ("tháng 3/2025 dthu hàng không kê đơn là bao nhiêu", {"type": "number", "answer": 105000}),
+    ("thuốc có hoạt chất B tháng 3/2025 bán được bao nhiêu tiền", {"type": "number", "answer": 90000}),
+    ("trung bình mỗi đơn của khách nhóm thân thiết tháng 3/2025 là bao nhiêu", {"type": "number", "answer": 80000}),
+])
+def test_route_filtered(shop_with_catalogs, q, exp):
+    assert route(q, AS_OF, shop_with_catalogs) == exp
+
+
+@pytest.mark.parametrize("q", [
+    "doanh thu các đơn trả bằng ví điện tử tháng 3/2025",  # no shop value is an e-wallet
+    "doanh thu nhóm hải sản tháng 3/2025",                 # no such group
+    "doanh thu khách nhóm vip tháng 3/2025",
+])
+def test_route_filtered_declines_unknown_values(shop_with_catalogs, q):
+    assert route(q, AS_OF, shop_with_catalogs) is None

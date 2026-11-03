@@ -187,3 +187,11 @@ def test_lines_with_product_codes_get_names_from_the_product_table():
     s = Sales({"CT": ct, "SP": sp}, prof, AS_OF)
     assert s.best_sellers(*MARCH, k=1) == ["Gỏi ngó sen tôm thịt"] and s.qty(*MARCH, product="gỏi ngó sen tôm thịt") == 3
     assert s.qty(*MARCH, product="SP02") == 1
+
+
+def test_catalog_join_through_a_bridge_table():
+    t = tables()
+    t["SP"] = pd.DataFrame({"Tên SP": ["Cà phê", "Trà đào", "Bánh"], "SKU": ["X1", "X2", "X3"]})
+    t["Thuoc"] = pd.DataFrame({"SKU": ["X2", "X3", "X9"], "Kê đơn": [False, True, True]})
+    v = Sales(t, PROFILE, AS_OF).valid(*MARCH, catalog="Thuoc")  # lines carry names, the drug list only SKUs
+    assert v.loc[v["Kê đơn"].fillna(False).astype(bool), "amount"].sum() == 90000

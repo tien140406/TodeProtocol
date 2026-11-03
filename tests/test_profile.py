@@ -140,3 +140,10 @@ def test_returns_table_listing_every_line_uses_its_returned_qty_column():
     assert s.revenue(_d(2025, 3, 1), _d(2025, 3, 31)) == 40  # O2 cancelled, O4 returned
     p["returns"]["qty"] = None
     assert any(m.startswith("returns:") for m in validate_profile(p, b))  # 100% of orders 'returned': rejected
+
+
+def test_normalize_fills_payment_column_by_name():
+    from datamate.profile import normalize_profile
+    so = biz().tables["So"].df.assign(**{"Trả bằng": ["cash", "transfer"]})
+    p = normalize_profile(json.loads(json.dumps(GOOD)), shop({"So": so}))
+    assert p["payment"] == {"table": "So", "column": "Trả bằng"}

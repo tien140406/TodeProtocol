@@ -161,6 +161,12 @@ def normalize_profile(p: dict, b: Business) -> dict:
         if len(found) == 1:  # values left unclassified are fed back to the model by the validator
             p["status"] = {"table": found[0][0], "column": found[0][1],
                            **{c: st.get(c, []) for c in ("cancelled", "returned", "shipping", "completed")}}
+    if not p.get("payment"):  # the model often leaves payment out; a payment-method column by name fills it
+        order_tables = [lp.get("table"), (p.get("orders") or {}).get("table")]
+        found = [(tb, c) for tb in order_tables if tb in b.tables
+                 for c in [_named(b.tables[tb].df, _PAYMENT_NAMES)] if c and b.tables[tb].df[c].nunique() <= 20]
+        if len(found) == 1:
+            p["payment"] = {"table": found[0][0], "column": found[0][1]}
     ret = p.get("returns") or {}
     if ret.get("table") in b.tables and not ret.get("qty"):  # 'Số lượng trả' column: the table lists every line
         ret["qty"] = next((c for c in b.tables[ret["table"]].df.columns
@@ -178,6 +184,8 @@ def normalize_profile(p: dict, b: Business) -> dict:
 
 
 _AMOUNT_NAMES = ("tien hang", "tong tien hang", "tien ban", "thanh tien", "doanh thu")
+_PAYMENT_NAMES = ("phuong thuc thanh toan", "hinh thuc thanh toan", "tra bang", "httt", "pttt", "thanh toan bang",
+                  "hinh thuc tt", "phuong thuc tt", "payment", "kieu thanh toan")
 _STATUS_NAMES = ("trang thai", "tinh trang", "status", "trang thai don", "trang thai don hang", "tinh trang don")
 
 

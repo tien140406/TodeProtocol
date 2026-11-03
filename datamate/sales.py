@@ -28,6 +28,28 @@ def _loose(x) -> str:
     return re.sub(r"[\W_]+", "", norm_key(x)) if pd.notna(x) else ""
 
 
+def _is_text(s: pd.Series) -> bool:
+    return s.dtype == object or pd.api.types.is_string_dtype(s)
+
+
+def _best_join(cat: pd.DataFrame, sides: dict) -> tuple[float, str | None, str | None]:
+    """(share of known line keys found, catalog column, line side) for the best-matching text column."""
+    best = (0.0, None, None)
+    for c in cat.columns:
+        if c == "_source" or not _is_text(cat[c]):
+            continue
+        vals = set(cat[c].dropna().map(_loose)) - {""}
+        unique_key = len(vals) >= 3 and cat[c].nunique() >= 0.9 * cat[c].notna().sum()
+        for side, k in sides.items():
+            known = k[k != ""]  # walk-in lines have no customer: they cannot match anything
+            cover = known.isin(vals).mean() if len(known) else 0.0
+            if cover < 0.5 and unique_key:  # a partial catalog (drug list): its keys must all be sold items
+                cover = len(vals & set(known)) / len(vals)
+            if cover > best[0]:
+                best = (cover, c, side)
+    return best
+
+
 def _as_date(x):
     if isinstance(x, str):
         return date.fromisoformat(x[:10])
@@ -193,22 +215,27 @@ class Sales:
         key = _loose(value)
         return series.map(lambda x: _loose(x) == key if pd.notna(x) else False).astype(bool)
 
-    def with_catalog(self, lines: pd.DataFrame, table: str) -> pd.DataFrame:
-        """Join lines to a product table (groups, active ingredients...) on whichever column matches code or name."""
+    def with_catalog(self, lines: pd.DataFrame, table: str, keys=("code", "product")) -> pd.DataFrame:
+        """Join lines to a product table (groups, active ingredients...) on whichever column matches code or name;
+        keys=("customer",) joins a customer table (customer groups). Goes through one bridge table when needed
+        (lines carry names, the drug list only SKUs: names -> product list -> SKU -> drug list)."""
         cat = self._tables[table].drop(columns="_source", errors="ignore")
-        sides = {"code": lines["code"].map(_loose), "product": lines["product"].map(_loose)}
-        best = (0.0, None, None)
-        for c in cat.columns:
-            if cat[c].dtype != object and not pd.api.types.is_string_dtype(cat[c]):
-                continue
-            vals = set(cat[c].dropna().map(_loose))
-            for side, keys in sides.items():
-                cover = keys.isin(vals).mean() if len(keys) else 0.0
-                if cover > best[0]:
-                    best = (cover, c, side)
-        if best[0] < 0.5:
+        sides = {k: lines[k].map(_loose) for k in keys}
+        cover, col, side = _best_join(cat, sides)
+        if cover < 0.5:
+            for name, br in self._tables.items():
+                if name in (table, self._lines_table) or len(br) > 20000:
+                    continue
+                c_br, c_col, c_side = _best_join(br, sides)
+                if c_br < 0.5:
+                    continue
+                key = br[c_col].map(_loose)
+                bridged = {f"{name}.{d}": sides[c_side].map(dict(zip(key, br[d].map(_loose)))).fillna("")
+                           for d in br.columns if d not in (c_col, "_source") and _is_text(br[d])}
+                cover, col, side = max((cover, col, side), _best_join(cat, bridged), key=lambda x: x[0])
+                sides.update(bridged)
+        if cover < 0.5:
             raise ValueError(f"không nối được bảng '{table}' với mã/tên hàng của dòng bán; tự nối theo cột phù hợp")
-        _, col, side = best
         cat = cat.assign(_k=cat[col].map(_loose)).drop_duplicates("_k")
         return lines.assign(_k=sides[side]).merge(cat, on="_k", how="left").drop(columns="_k").set_axis(lines.index)
 
