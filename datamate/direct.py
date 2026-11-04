@@ -205,6 +205,61 @@ def _payment_filter(sales: Sales, m):
     return (lambda v: v["payment"].isin(keep)), m.end()
 
 
+_CHANNEL_CATS = [("zalo", r"zalo"), ("phone", r"phone|dien thoai|goi dien|hotline"), ("shopee", r"shopee"),
+                 ("lazada", r"lazada"), ("tiktok", r"tiktok"), ("facebook", r"facebook|\bfb\b|messenger"),
+                 ("grab", r"grab|shopeefood|baemin|gojek"), ("web", r"\bweb|website|online"),
+                 ("store", r"store|tai quay|\bquay\b|cua hang|offline|truc tiep|tai cho")]
+_CHANNEL_Q = re.compile(r"(?:cac )?(?:don )?(?:ban |dat )?(?:qua|tai|tren) (zalo oa|zalo|dien thoai|quay|cua hang|shopee|"
+                        r"lazada|tiktok|facebook|fb|grab|website|web|online|app)\b")
+_STAFF_Q = re.compile(r"(?:cac don )?(?:do )?(?:cua )?(?:nhan vien|nv|nguoi ban) (?:ma )?([a-z]{1,4}\d{1,4})\b")
+
+
+def _channel_cat(v) -> str | None:
+    f = _fold(v)
+    return next((c for c, rx in _CHANNEL_CATS if re.search(rx, f)), None)
+
+
+def _channel_filter(sales: Sales, m):
+    cat = _channel_cat(m[1])
+    vals = sales.df["channel"].dropna().unique() if sales.df["channel"] is not None else []
+    cats = {x: _channel_cat(x) for x in vals}
+    if not len(vals) or None in cats.values() or cat not in cats.values():
+        return None  # no channel column, or a channel we cannot classify
+    keep = {x for x, c in cats.items() if c == cat}
+    return (lambda v: v["channel"].isin(keep)), m.end()
+
+
+def _staff_names(sales: Sales) -> dict:
+    """{folded staff name or code: staff value on the orders} (codes get names from a staff table if any)."""
+    vals = [str(x) for x in sales.df["staff"].dropna().unique()]
+    names = sales._names_for_codes(pd.Series(vals), sales._tables, "") or {}
+    out = {_fold(v): v for v in vals}
+    out.update({_fold(n): c for c, n in names.items() if c in vals})
+    return out
+
+
+def _staff_filter(sales: Sales, m):
+    hit = _staff_names(sales).get(m[1])
+    if hit is None:
+        return None
+    return (lambda v: v["staff"].astype(str) == hit), m.end()
+
+
+def _staff_name_filter(sales: Sales, s: str, taken: list):
+    """'nhân viên Bùi Dung Lan': a staff name written out."""
+    m = re.search(r"\b(?:nhan vien|nguoi ban)\b", s)
+    if not m:
+        return None
+    best = max(((n, v) for n, v in _staff_names(sales).items() if len(n) >= 5 and re.search(rf"\b{re.escape(n)}\b", s)),
+               key=lambda x: len(x[0]), default=None)
+    if not best:
+        return None
+    mm = re.search(rf"\b{re.escape(best[0])}\b", s)
+    if any(mm.start() < b and mm.end() > a for a, b in taken):
+        return None
+    return (lambda v: v["staff"].astype(str) == best[1]), m.start(), mm.end()
+
+
 _SHIFT_Q = re.compile(r"(?:rieng )?ca (sang|chieu)\b")
 _SHIFTS = {"sang": (6, 13), "chieu": (14, 21)}  # rulebook: morning 06:00-13:59, afternoon 14:00-21:59, by creation time
 
@@ -249,6 +304,8 @@ def _find_filters(s: str, sales: Sales):
     """[(start, end, mask_fn, kind, shift name)] in question order, or None when a filter is visible but cannot be resolved exactly."""
     found = []
     for kind, rx, make in (("shift", _SHIFT_Q, lambda m: _shift_filter(sales, m)),
+                           ("channel", _CHANNEL_Q, lambda m: _channel_filter(sales, m)),
+                           ("staff", _STAFF_Q, lambda m: _staff_filter(sales, m)),
                            ("payment", _PAY_Q, lambda m: _payment_filter(sales, m)),
                            ("customer", _CUST_Q, lambda m: _attr_filter(sales, m, ("customer_id", "customer"))),
                            ("rx", _RX_Q, lambda m: _rx_filter(sales, m)),
@@ -261,6 +318,9 @@ def _find_filters(s: str, sales: Sales):
             if r is None:
                 return None
             found.append((m.start(), r[1], r[0], kind, m[1] if kind == "shift" else None))
+    sf = _staff_name_filter(sales, s, [f[:2] for f in found]) if not any(f[3] == "staff" for f in found) else None
+    if sf:
+        found.append((sf[1], sf[2], sf[0], "staff", None))
     pf = _product_filter(sales, s, [f[:2] for f in found])
     if pf:
         found.append((pf[1], pf[2], pf[0], "product", None))
@@ -665,9 +725,95 @@ def _route_imports(q: str, s: str, as_of: date, sales: Sales) -> dict | None:
     return None
 
 
+_TOP_STAFF = re.compile(r"\bnhan vien (ban )?gioi nhat\b|\b(nhan vien|nguoi ban) nao (co )?(doanh thu|ban duoc nhieu tien"
+                        r"|ban nhieu tien)( cao)? nhat\b|\b(ai la )?(nguoi ban|nhan vien) (co )?doanh thu cao nhat\b")
+
+
+def _route_staff(q: str, s: str, as_of: date, sales: Sales) -> dict | None:
+    """Rulebook §3: best seller among staff = highest revenue (§1) in the period; ties by code."""
+    if not _TOP_STAFF.search(s) or not sales.df["staff"].notna().any():
+        return None
+    if not _understood(_TOP_STAFF.sub(" ", s), _MORE_VOCAB | {"gioi"}):
+        return None
+    per = _one_period(q, s, as_of)
+    if per is None:
+        return None
+    v = sales.valid(*per)
+    v = v[v["staff"].notna()]
+    if v.empty:
+        return None
+    top = _ranked(v.groupby(v["staff"].astype(str))["amount"].sum(), 1)
+    return {"type": "string", "answer": top[0]}
+
+
+_DELIVERY_Q = re.compile(r"\b(dot giao( hang)?|dot hang|lan giao|chuyen hang|chuyen giao)\b")
+
+
+def _delivery_batches(sales: Sales) -> pd.DataFrame | None:
+    """(order, batch, day) rows of the shop's delivery log: a table with an order id, a delivery date and a batch no."""
+    ids = set(sales.df["order"].unique())
+    for name, t in sales._tables.items():
+        if not re.search(r"giao|cho hang|van chuyen", _colfold(name)):
+            continue
+        cols = {_colfold(c): c for c in t.columns}
+        when = next((cols[c] for c in cols if re.search(r"ngay (giao|cho)", c)), None)
+        batch = next((cols[c] for c in cols if re.search(r"lan giao|luot giao|dot giao|^dot$|^lan$|^luot$", c)), None)
+        key = next((c for c in t.columns if c != "_source" and t[c].astype(str).str.strip().isin(ids).mean() >= 0.9), None)
+        if when and batch and key:
+            return pd.DataFrame({"order": t[key].astype(str).str.strip(), "batch": t[batch].astype(str),
+                                 "day": pd.to_datetime(t[when], errors="coerce").dt.date}).dropna(subset=["day"])
+    return None
+
+
+def _route_deliveries(q: str, s: str, as_of: date, sales: Sales) -> dict | None:
+    """Rulebook: deliveries in month X = (order, batch) pairs delivered in X, returned orders included."""
+    if not _DELIVERY_Q.search(s) or re.search(r"\b(huy|tre|tra)\b", s):
+        return None
+    rest = _DELIVERY_Q.sub(" ", s)
+    if not _understood(rest, _MORE_VOCAB | {"xe", "cho", "giao", "da", "khach", "cua", "dem"}):
+        return None
+    per = _one_period(q, s, as_of)
+    d = _delivery_batches(sales) if per else None
+    if d is None:
+        return None
+    a, b = per
+    d = d[(d["day"] >= a) & (d["day"] <= min(b, as_of))]
+    return {"type": "number", "answer": int(d.drop_duplicates(["order", "batch"]).shape[0])}
+
+
+_UNSOLD_Q = re.compile(r"\b(mat hang|hang|mon|sp|san pham)( bi)? e( han)?\b|\b(khong|ko|k|hong) (ban|ai mua)( ra)?( duoc| dc)?"
+                       r"( duoc)? (cai|mon|chiec)( nao)?\b|\bban (ra )?(khong|ko|k|hong) (duoc|dc) (cai|mon|chiec) nao\b")
+_SPAN = re.compile(r"\btu (?:ngay )?(\d{1,2})/(\d{1,2})/(\d{4}) (?:den|toi) (?:het )?(?:ngay )?(\d{1,2})/(\d{1,2})/(\d{4})\b")
+
+
+def _route_unsold(q: str, s: str, as_of: date, sales: Sales) -> dict | None:
+    """Rulebook §5: items sold before the period (orders of §1) with no such order in the period."""
+    if not _UNSOLD_Q.search(s) or not sales.has_lines or not re.search(r"\b(bao nhieu|may|so|dem)\b", s):
+        return None
+    m = _SPAN.search(s)
+    if m:
+        a, b = date(int(m[3]), int(m[2]), int(m[1])), date(int(m[6]), int(m[5]), int(m[4]))
+        rest = _SPAN.sub(" ", s)
+    else:
+        per = _one_period(q, s, as_of)
+        if per is None:
+            return None
+        (a, b), rest = per, s
+    rest = re.sub(r"\bgiai doan\b|\bden muc\b|\bvan dang ban\b|\bhan\b", " ", _UNSOLD_Q.sub(" ", rest))
+    if not _understood(rest, _MORE_VOCAB | {"bi", "dem", "trong", "nao", "ai", "mua", "ma", "total", "ra"}):
+        return None
+    v = sales.items(sales.valid(None, b))
+    key = v["code"].map(_fold).str.replace(" ", "")
+    before = set(key[v["day"] < a])
+    during = set(key[v["day"] >= a])
+    return {"type": "number", "answer": len(before - during)}
+
+
 def route_more(q: str, s: str, as_of: date, sales: Sales) -> dict | None:
     raw = _raw(q)
     for f in (lambda: _route_debt(q, s, as_of, sales), lambda: _route_imports(q, s, as_of, sales),
+              lambda: _route_staff(q, s, as_of, sales), lambda: _route_deliveries(q, s, as_of, sales),
+              lambda: _route_unsold(q, s, as_of, sales),
               lambda: _route_prices(q, s, raw, as_of, sales),
               lambda: _route_months(s, sales),
               lambda: _route_customers(q, s, raw, as_of, sales),

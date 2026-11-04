@@ -111,6 +111,12 @@ class Sales:
         for role, key in (("customer", "name"), ("staff", "name"), ("payment", "column")):
             spec = profile.get(role)
             df[role] = self._order_field(spec["table"], spec[key]) if spec else None
+        for role, names in (("staff", r"^(nguoi ban|nhan vien|ma nv|ma nhan vien|nv ban|thu ngan)$"),
+                            ("channel", r"^(kenh ban|kenh ban hang|kenh|nguon don|nguon|channel|ban qua|loai ban|hinh thuc ban)$")):
+            if role == "staff" and df["staff"].notna().any():
+                continue
+            found = self._order_column(names)  # not in the profile: an order-level column named for it
+            df[role] = self._order_field(*found) if found else None
         walk = {norm_key(w) for w in (profile.get("customer") or {}).get("walk_in") or [] if w}
         names = df["customer"].dropna().unique()
         df["walk_in"] = df["customer"].map({x: not str(x).strip() or norm_key(x) in walk for x in names}).astype(object).fillna(True).astype(bool)
@@ -206,6 +212,16 @@ class Sales:
                          and not re.search(r"cong ty|cty|cua hang|chi nhanh", norm_key(str(c)))]
                 nm = (named or [max(cands, key=lambda c: t[c].astype(str).str.len().mean())])[0]
                 return dict(zip(t[key].astype(str).str.strip(), t[nm]))
+        return None
+
+    def _order_column(self, name_rx: str) -> tuple[str, str] | None:
+        """(table, column) on the lines or orders table whose name matches, with few distinct values."""
+        tables = [self._lines_table] + ([self.p["orders"]["table"]] if self.p.get("orders") else [])
+        for tb in tables:
+            for c in self._tables[tb].columns:
+                n = norm_key(re.sub(r"(?<=[a-z])(?=[A-Z])", " ", str(c))).replace("_", " ").strip()
+                if re.search(name_rx, n) and self._tables[tb][c].nunique() <= 50:
+                    return tb, c
         return None
 
     def _order_field(self, table: str, col: str) -> pd.Series:
@@ -308,7 +324,7 @@ class Sales:
         """One row per order placed in the period, any status, with its line total."""
         d = self.df[self._in(s, e)]
         first = d.drop_duplicates("order").set_index("order")
-        cols = ["date", "day", "customer", "walk_in", "staff", "payment", "status"]
+        cols = ["date", "day", "customer", "walk_in", "staff", "payment", "channel", "status"]
         return first[cols].assign(amount=d.groupby("order")["amount"].sum()).reset_index()
 
     @_period()

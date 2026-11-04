@@ -76,7 +76,7 @@ DÙNG `sales` thay vì tự lọc trạng thái/đơn trả từ bảng gốc. s
 def sales_doc(sales) -> str:
     df = sales.df
     have = [c for c in ("order", "date", "day", "product", "code", "qty", "base_qty", "amount", "customer", "walk_in",
-                        "staff", "payment", "status") if df[c].notna().any()
+                        "staff", "payment", "channel", "status") if df[c].notna().any()
             and (sales.has_lines or c not in ("qty", "base_qty"))]
     gone = [c for c in ("product", "customer", "staff", "payment") if c not in have]
     missing = f"Shop không ghi: {', '.join(gone)} (các cột này rỗng trong sales; tìm ở bảng gốc nếu cần)." if gone else ""
