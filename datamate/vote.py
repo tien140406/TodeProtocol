@@ -52,7 +52,8 @@ def features(clusters: list[Cluster], n_total: int, n_repairs: list[int], hit_sc
     return f
 
 
-def decide(clusters: list[Cluster], flags: list[str], p: float | None = None, tau: float = 0.0) -> dict:
+def decide(clusters: list[Cluster], flags: list[str], p: float | None = None, tau: float = 0.0,
+           agree: float = 1.0, agree_min: float = 0.0) -> dict:
     """unanswerable needs both a rule flag and the candidates agreeing (or none valid); one signal alone abstains."""
     if "period_outside_data" in flags:  # rulebook §7 verbatim; 15/15 precise on train
         return {"type": "unanswerable", "reason": "kỳ hỏi nằm ngoài khoảng ngày có dữ liệu"}
@@ -62,5 +63,7 @@ def decide(clusters: list[Cluster], flags: list[str], p: float | None = None, ta
     if top.answer["type"] == "unanswerable":
         return top.answer if flags else {"type": "abstain"}
     if p is not None and p <= tau:
+        return {"type": "abstain"}
+    if agree < agree_min:  # candidates split: a wrong answer costs more than an abstain
         return {"type": "abstain"}
     return top.answer

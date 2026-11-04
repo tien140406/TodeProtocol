@@ -49,3 +49,10 @@ def test_period_outside_data_overrides_candidates():
     num = cluster([{"type": "number", "answer": 0}])
     assert decide(num, flags=["period_outside_data"])["type"] == "unanswerable"
     assert decide(num, flags=["missing:stock"]) == {"type": "number", "answer": 0}  # weaker flags do not override
+
+
+def test_split_vote_abstains_under_agreement_floor():
+    from datamate.vote import Cluster, decide
+    top = Cluster({"type": "number", "answer": 5}, [0])
+    assert decide([top], [], agree=1 / 3, agree_min=0.6) == {"type": "abstain"}
+    assert decide([top], [], agree=2 / 3, agree_min=0.6) == {"type": "number", "answer": 5}

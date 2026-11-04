@@ -17,6 +17,8 @@ from pathlib import Path
 from datamate.agent import Context, attempt, prepare
 from datamate.answer_format import format_answer
 from datamate.direct import route
+from datamate.gate import kind, llm_may_answer
+from datamate.rewrite import answer_by_rewrite
 from datamate.calibrate import Calibrator
 from datamate.fewshot import load_bank, select_fewshots
 from datamate.llm import LLM, candidate_seed
@@ -25,6 +27,7 @@ from datamate.profile import shop_sales
 from datamate.vote import cluster, decide, features
 
 SAMPLE_TEMPERATURE = 0.7
+AGREE_MIN = float(os.environ.get("DATAMATE_AGREE_MIN", "0.6"))  # share of candidates behind the answer (N >= 3)
 ADAPTIVE_FIRST = 3
 RESERVE_S = 600  # stop starting questions 10 min before the deadline
 
@@ -68,9 +71,21 @@ def solve(q: dict, ctx: Context, llm, n: int, bank: list[dict], calibrator=None,
     ctx = dataclasses.replace(ctx, fewshots=shots)
     msgs, flags, hits = prepare(q["question"], as_of, ctx)
     direct = route(q["question"], as_of, ctx.sales.at(as_of)) if ctx.sales is not None and not flags else None
-    if direct:  # plain core question answered by the rulebook library: 97.8% precise on train, no LLM call
+    if direct:  # question the rulebook library answers exactly: no LLM call
         final = format_answer(direct["type"], direct["answer"]) or {"type": "abstain"}
         return final, {"id": q["id"], "final": final, "route": "direct", "seconds": round(time.time() - t0, 2)}
+    rewritten = None
+    if ctx.sales is not None and not flags:  # LLM rewrites the question into a phrasing the library answers
+        ans, rewritten = answer_by_rewrite(q["question"], as_of, ctx.sales.at(as_of), llm, hits,
+                                           candidate_seed(q["id"], 99))
+        if ans:
+            final = format_answer(ans["type"], ans["answer"]) or {"type": "abstain"}
+            return final, {"id": q["id"], "final": final, "route": "rewrite", "rewritten": rewritten,
+                           "seconds": round(time.time() - t0, 2)}
+    if not flags and not llm_may_answer(q["question"]):  # kinds the code path gets wrong more often than right
+        final = {"type": "abstain"}
+        return final, {"id": q["id"], "final": final, "route": "gated", "kind": kind(q["question"]),
+                       "rewritten": rewritten, "seconds": round(time.time() - t0, 2)}
 
     def run(i):
         return attempt(q["question"], as_of, ctx, llm, candidate_seed(q["id"], i), 0.0 if i == 0 else SAMPLE_TEMPERATURE, msgs)
@@ -83,7 +98,7 @@ def solve(q: dict, ctx: Context, llm, n: int, bank: list[dict], calibrator=None,
     clusters = cluster([c.answer for c in cands])
     feats = features(clusters, len(cands), [c.repairs for c in cands], hits[0].score if hits else 0.0, flags)
     p = calibrator.predict(feats) if calibrator else None
-    final = decide(clusters, flags, p, calibrator.tau if calibrator else 0.0)
+    final = decide(clusters, flags, p, calibrator.tau if calibrator else 0.0, feats["agree"], AGREE_MIN if len(cands) >= 3 else 0.0)
     log = {"id": q["id"], "final": final, "seconds": round(time.time() - t0, 2), "flags": flags, "p": p,
            "prompt_hash": hashlib.sha1(json.dumps(msgs, ensure_ascii=False).encode()).hexdigest()[:16],
            "features": feats, "clusters": [{"answer": c.answer, "members": c.members} for c in clusters],

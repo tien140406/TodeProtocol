@@ -112,6 +112,8 @@ class SeedLLM:
     def complete(self, messages, seed, temperature, max_tokens=2048):
         if "HỒ SƠ BÁN HÀNG" in messages[0]["content"]:  # per-shop profile, not a question candidate
             return "không có"
+        if messages[0]["content"].startswith("Bạn chuyển câu hỏi"):  # rewrite step, not a candidate
+            return "KHÔNG"
         self.calls += 1
         self.prompts.append(messages[-1]["content"])
         if "BOOM" in messages[-1]["content"]:
