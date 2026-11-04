@@ -20,6 +20,6 @@ def test_keeps_first_correct_candidate(tmp_path):
         {"code": "RIGHT", "answer": {"type": "number", "answer": 5}}]}), encoding="utf-8")
     (logs / "q2.json").write_text(json.dumps({"id": "q2", "candidates": [{"code": "W", "answer": None}]}), encoding="utf-8")
     out = tmp_path / "bank.jsonl"
-    assert bf.build(split, tmp_path / "res", out) == 1
+    assert bf.build(split, out, [tmp_path / "res"]) == 1
     rows = [json.loads(l) for l in out.read_text(encoding="utf-8").splitlines()]
     assert rows == [{"business_id": "a", "question_norm": "doanh thu tháng này", "code": "RIGHT", "type": "number"}]

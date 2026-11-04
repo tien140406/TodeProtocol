@@ -6,3 +6,4 @@ result/
 __pycache__/
 .cache/
 graphify-out/
+fewshot/
