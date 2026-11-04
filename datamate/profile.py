@@ -131,6 +131,14 @@ def normalize_profile(p: dict, b: Business) -> dict:
             alt = [k for k in b.tables if k.endswith("__" + spec["table"])]
             if len(alt) == 1:
                 spec["table"] = alt[0]
+    lp0 = p.get("lines") or {}
+    if lp0.get("table") in b.tables and lp0.get("qty") and not lp0.get("base_qty") \
+            and re.search(r"co ban|quy doi|quy ra|dv le|\ble\b", _colname(lp0["qty"])):
+        df0 = b.tables[lp0["table"]].df  # the model picked the base-unit count as 'qty': use the line count instead
+        line_qty = next((c for c in df0.columns if c != lp0["qty"] and pd.api.types.is_numeric_dtype(df0[c])
+                         and re.fullmatch(r"slg|sl|so luong|soluong|s l|so luong ban", _colname(c))), None)
+        if line_qty:
+            lp0["base_qty"], lp0["qty"] = lp0["qty"], line_qty
     u, lines = p.get("units"), p.get("lines") or {}
     if u and not all(u.get(k) for k in ("product", "unit", "factor")) and lines.get("base_qty"):
         p["units"] = None  # base quantities already on the lines; a factor-less unit list adds nothing

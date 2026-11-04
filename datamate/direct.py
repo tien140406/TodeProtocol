@@ -809,11 +809,84 @@ def _route_unsold(q: str, s: str, as_of: date, sales: Sales) -> dict | None:
     return {"type": "number", "answer": len(before - during)}
 
 
+_PROFIT_VOCAB = _MORE_VOCAB | set("lai loi gop rong nhuan tru het chi phi con mang lon ca tong nao".split())
+
+
+def _route_profit(q: str, s: str, as_of: date, sales: Sales) -> dict | None:
+    """Rulebook §5: gross profit (revenue - qty x line cost), the most profitable item, monthly net profit."""
+    net = re.search(r"\b(lai|loi) rong\b|\bloi nhuan rong\b|\btru (het )?chi phi\b", s)
+    gross = re.search(r"\b(lai|loi) gop\b|\bloi nhuan gop\b|\b(lai|loi) nhat\b", s)
+    if not (net or gross) or not _understood(s, _PROFIT_VOCAB) or _OTHER_FILTERS.search(s):
+        return None
+    per = _one_period(q, s, as_of)
+    if per is None or not sales.order_count(*per):
+        return None
+    if re.search(r"\b(hang|mat hang|san pham|sp|mon) nao\b|\bla gi\b", s):
+        g = sales.gross_profit(*per, by_product=True)
+        if g is None or g.empty:
+            return None
+        return {"type": "string", "answer": _ranked(g, 1)[0]}
+    g = sales.gross_profit(*per)
+    if g is None:
+        return None
+    if net:
+        x = sales.expenses(*per)
+        return None if x is None else {"type": "number", "answer": _money_int(g - x)}
+    return {"type": "number", "answer": _money_int(g)}
+
+
+_STOCK_Q = re.compile(r"\bton\b|\btrong kho\b|\bcon lai\b|\bcon ton\b")
+_STOCK_VOCAB = _MORE_VOCAB | set("ton kho trong con lai cuoi het chan le luc dang gia von tri hang".split())
+
+
+def _route_stock(q: str, s: str, as_of: date, sales: Sales) -> dict | None:
+    """Rulebook §5: stock left at the end of today, in base units or [big units, base units]; stock value at cost."""
+    if not _STOCK_Q.search(s) or re.search(r"\b(no|nhap|ban duoc|doanh thu)\b", s):
+        return None
+    st = sales.stock
+    if st is None:
+        return None
+    ps = list(dict.fromkeys(p for _, p in _periods(q, s, as_of)))
+    if len(ps) != 1 or ps[0][1] != as_of and ps[0][0] is not None:
+        return None
+    x = ps[0][1]
+    if re.search(r"\bgia tri\b|\bdang bao nhieu tien\b", s) and re.search(r"\bgia von\b", s):
+        if not _understood(s, _STOCK_VOCAB | {"so", "tinh", "theo", "tien"}):
+            return None
+        v = st.value(x)
+        return None if v is None else {"type": "number", "answer": _money_int(v)}
+    pf = _product_filter(sales, s, [])
+    if not pf:
+        return None
+    names = sales.df.loc[pf[0](sales.df).to_numpy(dtype=bool), "product"].unique()
+    if len(names) != 1:
+        return None
+    name = names[0]
+    rest = s[:pf[1]] + " " + s[pf[2]:]
+    left = st.left_at(name, x)
+    base = _fold(sales.base_units().get(name, "")) or st.base.get(name, "")  # the stock list is in base units
+    if left is None or not base:
+        return None
+    m = re.search(r"\b(\w+) chan\b.*\ble\b.*?\b(\w+)\b|\b(\w+) chan\b.*\b(\w+) le\b", rest)
+    if m:
+        big, small = (m[1], m[2]) if m[1] else (m[3], m[4])
+        f = {_fold(u): r for u, r in st.units(name).items()}.get(big)
+        if small != base or not f or f <= 1:
+            return None
+        return {"type": "list", "answer": [int(left // f), int(round(left - (left // f) * f))]}
+    u = re.search(r"\b(?:bao nhieu|may|so) (\w+)\b|\bla bao nhieu (\w+)\b", rest)
+    unit = (u[1] or u[2]) if u else None
+    if unit != base or not _understood(re.sub(rf"\b{unit}\b", " ", rest), _STOCK_VOCAB | {"vay", "tinh", "den"}):
+        return None
+    return {"type": "number", "answer": int(left) if float(left).is_integer() else left}
+
+
 def route_more(q: str, s: str, as_of: date, sales: Sales) -> dict | None:
     raw = _raw(q)
     for f in (lambda: _route_debt(q, s, as_of, sales), lambda: _route_imports(q, s, as_of, sales),
               lambda: _route_staff(q, s, as_of, sales), lambda: _route_deliveries(q, s, as_of, sales),
-              lambda: _route_unsold(q, s, as_of, sales),
+              lambda: _route_unsold(q, s, as_of, sales), lambda: _route_profit(q, s, as_of, sales),
+              lambda: _route_stock(q, s, as_of, sales),
               lambda: _route_prices(q, s, raw, as_of, sales),
               lambda: _route_months(s, sales),
               lambda: _route_customers(q, s, raw, as_of, sales),

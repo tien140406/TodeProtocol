@@ -59,6 +59,18 @@ tính đến hết <ngày>, các khoản nợ quá <n> ngày còn bao nhiêu
 tổng tiền nhập hàng <kỳ>
 giá nhập bình quân một <đơn vị> <tên mặt hàng> <kỳ>
 nhà cung cấp nào nhập nhiều tiền nhất <kỳ>
+doanh thu nhân viên mã <mã nhân viên> <kỳ>
+nhân viên nào có doanh thu cao nhất <kỳ>
+doanh thu các đơn bán qua <zalo oa | điện thoại | tại quầy | shopee | facebook> <kỳ>
+doanh thu các đơn bán qua <kênh> <kỳ> chiếm bao nhiêu %
+<kỳ> có bao nhiêu đợt giao hàng
+có bao nhiêu mặt hàng bị ế, không bán được cái nào <kỳ>
+lãi gộp <kỳ>
+lãi ròng <tháng>
+mặt hàng nào lãi gộp cao nhất <kỳ>
+tồn kho <tên mặt hàng> cuối ngày hôm nay là bao nhiêu <đơn vị cơ bản>
+tồn kho <tên mặt hàng> cuối ngày hôm nay được mấy <đơn vị lớn> chẵn và mấy <đơn vị cơ bản> lẻ
+giá trị hàng tồn kho cuối ngày hôm nay theo giá vốn
 giá bán một <đơn vị> <tên mặt hàng> ngày <ngày>
 <tên mặt hàng> lên giá <giá> từ ngày <ngày>; so <n> ngày kể từ ngày đó với <n> ngày ngay trước, số <đơn vị> bán ra tăng hay giảm bao nhiêu %"""
 
@@ -70,7 +82,7 @@ Quy tắc:
 - Giữ nguyên mọi con số của câu hỏi (top k, ngưỡng, số đơn). Tên mặt hàng, nhóm, hoạt chất: chép đúng như trong dữ liệu.
 - Không thêm điều kiện câu hỏi không có, không bỏ điều kiện câu hỏi có.
 - <ngày>: chép nguyên văn ngày trong câu hỏi (vd "ngày 15/03/2025", "hôm nay").
-- Câu hỏi không khớp mẫu nào (tồn kho, giá vốn, lãi, giao hàng, nhân viên, kênh bán...)
+- Câu hỏi không khớp mẫu nào (hạn dùng, lô hàng, lý do trả hàng, đánh giá chủ quan...)
   thì trả lời KHÔNG.
 Chỉ trả lời một dòng: "CÂU: <câu theo mẫu>" hoặc "KHÔNG"."""
 

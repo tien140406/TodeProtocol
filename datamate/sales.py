@@ -104,6 +104,13 @@ class Sales:
             names = self._names_for_codes(df["product"], tables, lp["table"])
             if names is not None:  # lines only carry product codes: show names, keep codes (§9 ties, aliases)
                 df["product"] = df["code"].map(names).fillna(df["code"])
+        if self.has_lines:  # one item, one name: 'GOFEN 400 HỘP...' and 'Gofen 400 hộp...' become the commonest spelling
+            key = (df["code"] if lp.get("product_code") else df["product"]).map(_loose)
+            canon = df.assign(_k=key).dropna(subset=["product"]).groupby("_k")["product"].agg(lambda x: x.mode().iloc[0])
+            df["product"] = key.map(canon).where(df["product"].notna())
+            if not lp.get("product_code") and (df["code"] == df["product"]).mean() < 1:
+                df["code"] = df["code"].where(df["code"].astype(str).str.fullmatch(r"[A-Za-z]{1,5}[-_]?\d{2,}"),
+                                              df["product"])  # keep real codes, names follow their canonical form
         self.df = df
         self._tables, self._lines_table = tables, lp["table"]
         df["date"] = pd.to_datetime(self._order_field(profile["date"]["table"], profile["date"]["column"]), errors="coerce")
@@ -166,6 +173,18 @@ class Sales:
             except (ValueError, KeyError, TypeError):
                 cache["imports"] = None
         return cache["imports"]
+
+    @property
+    def stock(self):
+        """Rulebook §5 stock helper (datamate.stock.Stock), or None when the shop keeps no stock snapshot."""
+        cache = self.__dict__.setdefault("_shared", {})
+        if "stock" not in cache:
+            from datamate.stock import Stock
+            try:
+                cache["stock"] = Stock(self)
+            except (ValueError, KeyError, TypeError):
+                cache["stock"] = None
+        return cache["stock"]
 
     def at(self, as_of: date) -> "Sales":
         """Same shop seen on another day: construction does not depend on as_of, only the queries do."""
@@ -390,6 +409,45 @@ class Sales:
         per_base = pd.to_numeric(self.L.loc[d.index, col], errors="coerce") * d["qty"] / d["base_qty"]
         vals = per_base.dropna().round(2).unique()
         return float(vals[0]) if len(vals) == 1 else None
+
+    def _line_cost(self) -> pd.Series | None:
+        """Cost per sold unit recorded on each sale line ('Giá vốn', 'Giá vốn lúc bán'), or None."""
+        if "cost_col" not in self._shared:
+            self._shared["cost_col"] = next((c for c in self.L.columns if pd.api.types.is_numeric_dtype(self.L[c])
+                                             and re.fullmatch(r"gia von( luc ban| hang)?", norm_key(
+                                                 re.sub(r"(?<=[a-z])(?=[A-Z])", " ", str(c))).replace("_", " ").strip())),
+                                            None)
+        col = self._shared["cost_col"]
+        return None if col is None else pd.to_numeric(self.L[col], errors="coerce")
+
+    @_period()
+    def gross_profit(self, s, e, by_product: bool = False):
+        """Rulebook §5: revenue (§1) minus qty x the cost on each sale line; None without a line cost column."""
+        cost = self._line_cost()
+        if cost is None:
+            return None
+        v = self.valid(s, e)
+        margin = v["amount"] - v["qty"] * cost.reindex(v.index).fillna(0)
+        if not by_product:
+            return float(margin.sum())
+        items = self.items(v)
+        key = items["code"].map(lambda c: norm_key(c).replace(" ", ""))  # spellings of one item together
+        names = items.groupby(key)["product"].agg(lambda x: x.mode().iloc[0])
+        g = margin.loc[items.index].groupby(key).sum()
+        return g.set_axis(names.reindex(g.index).to_numpy())
+
+    def expenses(self, s, e) -> float | None:
+        """Everything in the shop's expense book dated in the period (rulebook: net profit takes all of it)."""
+        for name, t in self._tables.items():
+            if not re.search(r"chi phi|so chi|chi tieu|expense", norm_key(re.sub(r"(?<=[a-z])(?=[A-Z])", " ", name))):
+                continue
+            when = next((c for c in t.columns if pd.api.types.is_datetime64_any_dtype(t[c])), None)
+            amount = next((c for c in t.columns if pd.api.types.is_numeric_dtype(t[c])
+                           and re.search(r"tien|gia tri|chi|amount", norm_key(str(c)))), None)
+            if when and amount:
+                d = t[when].dt.date
+                return float(pd.to_numeric(t.loc[(d >= s) & (d <= e), amount], errors="coerce").sum())
+        return None
 
     def base_units(self) -> dict:
         """{product: base unit} from lines sold in the base unit (qty == base qty); products never sold so are absent."""

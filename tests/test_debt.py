@@ -49,3 +49,16 @@ def test_imports_spent_avg_price_and_top_supplier():
     assert route("giá nhập bình quân một thùng Bia lon trong tháng 3/2025 là bao nhiêu", AS_OF, s) == \
         {"type": "number", "answer": 115}  # (200 + 720) / 8, cancelled receipt left out
     assert route("tháng 3/2025 nhà cung cấp nào được nhập nhiều tiền nhất", AS_OF, s) == {"type": "string", "answer": "Cty B"}
+
+
+def test_gross_profit_and_stock_left():
+    lines = pd.DataFrame({"Mã": ["A", "B"], "Hàng": ["Bia lon", "Bia lon"], "SL": [2, 1], "ĐVT": ["lon", "lon"],
+                          "Giá vốn": [7, 7], "Tiền": [20, 10]})
+    orders = pd.DataFrame({"Mã": ["A", "B"], "Ngày": pd.to_datetime(["2025-03-01", "2025-03-31"])})
+    ton = pd.DataFrame({"Hàng hóa": ["Bia lon"], "Đơn vị tính": ["lon"], "Tồn cuối": [40]})
+    prof = {"lines": {"table": "L", "order_id": "Mã", "product": "Hàng", "qty": "SL", "unit": "ĐVT", "amount": "Tiền"},
+            "orders": {"table": "O", "order_id": "Mã"}, "date": {"table": "O", "column": "Ngày"}}
+    s = Sales({"L": lines, "O": orders, "TonKho": ton}, prof, AS_OF)
+    assert route("tháng 3/2025 lãi gộp của cửa hàng là bao nhiêu", AS_OF, s) == {"type": "number", "answer": 9}  # 30 - 3x7
+    assert route("tồn kho Bia lon cuối ngày hôm nay là bao nhiêu lon", AS_OF, s) == {"type": "number", "answer": 40}
+    assert route("tồn kho Bia lon cuối ngày 15/03/2025 là bao nhiêu lon", AS_OF, s) is None  # snapshot = end of data only
