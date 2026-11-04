@@ -250,7 +250,7 @@ def _find_filters(s: str, sales: Sales):
     found = []
     for kind, rx, make in (("shift", _SHIFT_Q, lambda m: _shift_filter(sales, m)),
                            ("payment", _PAY_Q, lambda m: _payment_filter(sales, m)),
-                           ("customer", _CUST_Q, lambda m: _attr_filter(sales, m, ("customer",))),
+                           ("customer", _CUST_Q, lambda m: _attr_filter(sales, m, ("customer_id", "customer"))),
                            ("rx", _RX_Q, lambda m: _rx_filter(sales, m)),
                            ("ingredient", _INGR_Q, lambda m: _attr_filter(sales, m, ("code", "product"), r"hoat chat|thanh phan")),
                            ("group", _GROUP_Q, lambda m: _attr_filter(sales, m, ("code", "product"), r"nhom|loai|danh muc"))):
@@ -503,9 +503,72 @@ def _route_units(q: str, s: str, as_of: date, sales: Sales) -> dict | None:
     return None
 
 
+_DEBT = re.compile(r"\bno\b|cong no|mua chiu|con thieu|tuoi no")
+_DEBT_VOCAB = _MORE_VOCAB | set("""no cong thieu tinh het chua tra bot thu hoi duoc chiu ghi them kem dang qua hon tuoi nhom
+ngay khoan ma dat loi hai thu tu sau truoc cua hang voi bang ra""".split())
+
+
+def _debt_rest_ok(s: str, *patterns: str) -> bool:
+    for p in patterns:
+        s = re.sub(p, " ", s)
+    return _understood(s, _DEBT_VOCAB)
+
+
+def _money_int(x: float) -> int:
+    return int(_half_up(x))
+
+
+def _route_debt(q: str, s: str, as_of: date, sales: Sales) -> dict | None:
+    """Rulebook §4: debt left at the end of a day, its age, debtors, credit added and debt collected in a period."""
+    if not _DEBT.search(s):
+        return None
+    d = sales.debt
+    if d is None:
+        return None
+    ps = list(dict.fromkeys(p for _, p in _periods(q, s, as_of)))
+    flows = [p for p in ps if p[0] is not None]
+    points = [p[1] for p in ps if p[0] is None]
+    names = {}
+    for cid, nm in d.o[["customer_id", "customer"]].dropna().drop_duplicates().itertuples(index=False):
+        names.setdefault(_fold(nm), set()).add(cid)
+    who = max((n for n in names if len(n) >= 5 and re.search(rf"\b{re.escape(n)}\b", s)), key=len, default=None)
+    if who and len(flows) == 1 and re.search(r"\b(no|mua chiu|ghi no) them\b", s) and re.search(r"\btra\b", s):
+        if len(names[who]) != 1 or not _debt_rest_ok(s, rf"\b{re.escape(who)}\b", r"\bkhach( hang)?\b"):
+            return None  # two customers share the name: ambiguous
+        cid = next(iter(names[who]))
+        a, b = flows[0]
+        return {"type": "list", "answer": [_money_int(d.added(a, b, cid)), _money_int(d.collected(a, b, cid))]}
+    if who:
+        return None
+    if len(flows) == 1 and not points and re.search(r"\b(tra|thu) (bot )?no\b|\bthu hoi\b.*\bcong no\b", s) \
+            and _debt_rest_ok(s):
+        return {"type": "number", "answer": _money_int(d.collected(*flows[0]))}
+    if flows or len(points) != 1 or not _debt_rest_ok(s, r"\b\d+\s*\d*\s*ngay\b", r"\b\d+\b"):
+        return None
+    x = points[0]
+    if re.search(r"\btuoi no\b", s) and re.search(r"\b0\b.*\b7\b.*\b8\b.*\b15\b.*\btren 15\b", s):
+        return {"type": "list", "answer": [_money_int(v) for v in d.aging(x)]}
+    m = re.search(r"\b(qua|hon|tren) (\d+) ngay\b", s)
+    if m and re.search(r"\bcon no\b|\bkhoan no\b|\bchua tra\b", s):
+        return {"type": "number", "answer": _money_int(d.total_owed(x, min_age=int(m[2])))}
+    if re.search(r"\b(bao nhieu|may|so) khach( hang)? ((dang|con|van) )+(no|cong no|thieu|chua tra)\b", s):
+        return {"type": "number", "answer": int((d.by_customer(x) > 0).sum())}
+    if re.search(r"\b(no|cong no) (nhieu|lon|cao) nhat\b", s):
+        k, _ = _top_k(s)
+        per = d.by_customer(x)
+        top = per.rename("v").reset_index().sort_values(["v", per.index.name or "index"], ascending=[False, True]).head(k)
+        nm = d.o.dropna(subset=["customer_id"]).groupby("customer_id")["customer"].agg(lambda v: v.mode().iloc[0])
+        rows = [[nm[c], _money_int(v)] for c, v in zip(top.iloc[:, 0], top["v"])]
+        return {"type": "table", "answer": {"columns": ["khach_hang", "so_tien_no"], "rows": rows}} if len(rows) == k else None
+    if re.search(r"\bcon no\b|\bcon thieu\b|\bcong no\b", s):
+        return {"type": "number", "answer": _money_int(d.total_owed(x))}
+    return None
+
+
 def route_more(q: str, s: str, as_of: date, sales: Sales) -> dict | None:
     raw = _raw(q)
-    for f in (lambda: _route_months(s, sales), lambda: _route_customers(q, s, raw, as_of, sales),
+    for f in (lambda: _route_debt(q, s, as_of, sales), lambda: _route_months(s, sales),
+              lambda: _route_customers(q, s, raw, as_of, sales),
               lambda: _route_thresholds(q, s, raw, as_of, sales), lambda: _route_units(q, s, as_of, sales)):
         r = f()
         if r is not None:

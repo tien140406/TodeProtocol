@@ -81,6 +81,7 @@ def _period(pos: int = 0):
 class Sales:
     def __init__(self, tables: dict[str, pd.DataFrame], profile: dict, as_of: date):
         self.p, self.as_of = profile, as_of
+        self._shared = {}  # lazily built helpers (debt) shared with the as_of views from at()
         lp = profile["lines"]
         L = tables[lp["table"]]
         if lp.get("order_id"):  # §8: identical lines of one order count once; without orders every row is a sale
@@ -126,12 +127,27 @@ class Sales:
             df["customer"] = k.map(canon).where(df["customer"].notna())
         if not code_col:
             df["customer_id"] = df["customer"]
+            names = self._names_for_codes(df["customer"], tables, cs.get("table")) if cs else None
+            if names is not None:  # orders carry customer codes only: show the customer table's names
+                df["customer"] = df["customer_id"].map(names).fillna(df["customer_id"])
         df["status"] = self._status()
         df["bad"] = df["order"].isin(self._excluded_orders())
         df.loc[df["bad"] & (df["status"] != "cancelled"), "status"] = "returned"  # negative lines, returns table
         df["base_qty"] = self._base_qty(L)
         df["unit"] = L[lp["unit"]] if lp.get("unit") else None
         df["hour"] = self._created_hour()
+
+    @property
+    def debt(self):
+        """Rulebook §4 helper (datamate.debt.Debt), or None when the shop's debt cannot be read safely."""
+        cache = self.__dict__.setdefault("_shared", {})  # copies made by at() share it (dict is not copied)
+        if "debt" not in cache:
+            from datamate.debt import Debt
+            try:
+                cache["debt"] = Debt(self)
+            except (ValueError, KeyError):
+                cache["debt"] = None
+        return cache["debt"]
 
     def at(self, as_of: date) -> "Sales":
         """Same shop seen on another day: construction does not depend on as_of, only the queries do."""
@@ -172,10 +188,14 @@ class Sales:
             if key is None:
                 continue
             cands = [c for c in text if c != key and c != "_source" and t[c].nunique() >= 0.9 * t[key].nunique()]
-            if cands:  # the name column: unique per product and the longest text
-                nm = max(cands, key=lambda c: t[c].astype(str).str.len().mean())
+            if cands:  # the name column: called a name ('Tên', 'TenGoi', 'KH (tên)'), else the longest unique text
+                named = [c for c in cands if re.search(r"\bten\b|\bname\b|tengoi|ten goi|ho ten",
+                                                       norm_key(re.sub(r"(?<=[a-z])(?=[A-Z])", " ", str(c))))
+                         and not re.search(r"cong ty|cty|cua hang|chi nhanh", norm_key(str(c)))]
+                nm = (named or [max(cands, key=lambda c: t[c].astype(str).str.len().mean())])[0]
                 return dict(zip(t[key].astype(str).str.strip(), t[nm]))
         return None
+
     def _order_field(self, table: str, col: str) -> pd.Series:
         if table == self._lines_table:  # flat sheet: blank cells repeat the order's first line (§8)
             return self.L[col].groupby(self.df["order"]).transform("first")

@@ -189,13 +189,18 @@ _PAYMENT_NAMES = ("phuong thuc thanh toan", "hinh thuc thanh toan", "tra bang", 
 _STATUS_NAMES = ("trang thai", "tinh trang", "status", "trang thai don", "trang thai don hang", "tinh trang don")
 
 
+def _colname(c) -> str:
+    """'PhuongThucTT' -> 'phuong thuc tt', 'Trạng_thái' -> 'trang thai'."""
+    return norm_key(re.sub(r"(?<=[a-z])(?=[A-Z])", " ", str(c))).replace("_", " ")
+
+
 def _named_like(col, names) -> bool:
-    return bool(col) and norm_key(col).replace("_", " ") in names
+    return bool(col) and _colname(col) in names
 
 
 def _named(df: pd.DataFrame, names) -> str | None:
     """First column (in `names` order) whose normalized name is one of `names`."""
-    by = {norm_key(c).replace("_", " "): c for c in df.columns}
+    by = {_colname(c): c for c in df.columns}
     return next((by[n] for n in names if n in by), None)
 
 
