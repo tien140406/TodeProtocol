@@ -55,7 +55,12 @@ top <k> khách nợ nhiều nhất tính đến hết <ngày>
 tính đến hết <ngày>, khách còn nợ bao nhiêu ở nhóm tuổi nợ 0–7 ngày, 8–15 ngày và trên 15 ngày
 tính đến hết <ngày>, các khoản nợ quá <n> ngày còn bao nhiêu
 <kỳ> cửa hàng thu được bao nhiêu tiền khách trả nợ
-<kỳ> khách <tên khách> nợ thêm bao nhiêu và trả nợ được bao nhiêu"""
+<kỳ> khách <tên khách> nợ thêm bao nhiêu và trả nợ được bao nhiêu
+tổng tiền nhập hàng <kỳ>
+giá nhập bình quân một <đơn vị> <tên mặt hàng> <kỳ>
+nhà cung cấp nào nhập nhiều tiền nhất <kỳ>
+giá bán một <đơn vị> <tên mặt hàng> ngày <ngày>
+<tên mặt hàng> lên giá <giá> từ ngày <ngày>; so <n> ngày kể từ ngày đó với <n> ngày ngay trước, số <đơn vị> bán ra tăng hay giảm bao nhiêu %"""
 
 SYSTEM = f"""Bạn chuyển câu hỏi của chủ shop thành ĐÚNG MỘT câu theo một trong các mẫu sau (giữ nguyên nghĩa):
 {TEMPLATES}
@@ -65,7 +70,7 @@ Quy tắc:
 - Giữ nguyên mọi con số của câu hỏi (top k, ngưỡng, số đơn). Tên mặt hàng, nhóm, hoạt chất: chép đúng như trong dữ liệu.
 - Không thêm điều kiện câu hỏi không có, không bỏ điều kiện câu hỏi có.
 - <ngày>: chép nguyên văn ngày trong câu hỏi (vd "ngày 15/03/2025", "hôm nay").
-- Câu hỏi không khớp mẫu nào (nhập hàng, tồn kho, giá vốn, lãi, giá bán, giao hàng, nhân viên, kênh bán...)
+- Câu hỏi không khớp mẫu nào (tồn kho, giá vốn, lãi, giao hàng, nhân viên, kênh bán...)
   thì trả lời KHÔNG.
 Chỉ trả lời một dòng: "CÂU: <câu theo mẫu>" hoặc "KHÔNG"."""
 

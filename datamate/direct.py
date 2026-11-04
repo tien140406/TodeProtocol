@@ -629,9 +629,46 @@ def _route_prices(q: str, s: str, raw: str, as_of: date, sales: Sales) -> dict |
     return None
 
 
+_IMPORT_VOCAB = _MORE_VOCAB | set("nhap phieu gia binh quan bo ra het vao nha cung cap ncc tri".split())
+
+
+def _route_imports(q: str, s: str, as_of: date, sales: Sales) -> dict | None:
+    """Rulebook §5: money spent on purchases in a period, average purchase price of an item, top supplier."""
+    if not re.search(r"\bnhap\b", s) or _OTHER_FILTERS.search(s.replace("nha cung cap", "")):
+        return None
+    im = sales.imports
+    per = _one_period(q, s, as_of)
+    if im is None or per is None:
+        return None
+    if re.search(r"\bgia nhap binh quan\b|\bnhap vao gia binh quan\b|\bnhap\b.*\bbinh quan\b.*\btien mot\b", s):
+        pf = _product_filter(sales, s, [])
+        unit = re.search(r"\b(?:mot|1) (\w+(?: \w+)?)\b", s)
+        if not pf or not unit:
+            return None
+        name = sales.df.loc[pf[0](sales.df).to_numpy(dtype=bool), "product"].unique()
+        rest = s[:pf[1]] + " " + s[pf[2]:]
+        for u in (unit[1], unit[1].split()[0]):  # 'xe 4m3' or 'hộp'
+            if len(name) == 1 and _understood(re.sub(rf"\b(?:mot|1) {re.escape(u)}\b", " ", rest), _IMPORT_VOCAB | {"cua"}):
+                v = im.avg_price(*per, name[0], u)
+                if v is not None:
+                    return {"type": "number", "answer": _money_int(v)}
+        return None
+    if re.search(r"\bnha cung cap\b|\bncc\b", s):
+        if not (re.search(r"\b(nha cung cap|ncc) nao\b", s) and re.search(r"\b(cao|nhieu|lon) (tien )?(hang )?nhat\b", s)
+                and _understood(s, _IMPORT_VOCAB | {"duoc", "tu"})):
+            return None
+        top = im.top_supplier(*per)
+        return {"type": "string", "answer": top} if top else None
+    if re.search(r"\btien\b|\bgia tri\b", s) and re.search(r"\bnhap( hang| vao)?\b|\bphieu nhap\b", s) \
+            and _understood(s.replace("gia tri", " "), _IMPORT_VOCAB):
+        return {"type": "number", "answer": _money_int(im.spent(*per))}
+    return None
+
+
 def route_more(q: str, s: str, as_of: date, sales: Sales) -> dict | None:
     raw = _raw(q)
-    for f in (lambda: _route_debt(q, s, as_of, sales), lambda: _route_prices(q, s, raw, as_of, sales),
+    for f in (lambda: _route_debt(q, s, as_of, sales), lambda: _route_imports(q, s, as_of, sales),
+              lambda: _route_prices(q, s, raw, as_of, sales),
               lambda: _route_months(s, sales),
               lambda: _route_customers(q, s, raw, as_of, sales),
               lambda: _route_thresholds(q, s, raw, as_of, sales), lambda: _route_units(q, s, as_of, sales)):

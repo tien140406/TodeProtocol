@@ -33,3 +33,19 @@ def test_debt_left_debtors_and_collections():
         {"type": "number", "answer": 360}
     assert route("đến hết ngày 15/03/2025 có bao nhiêu khách còn nợ cửa hàng", AS_OF, s) == {"type": "number", "answer": 1}
     assert route("tháng 3/2025 cửa hàng thu được bao nhiêu tiền khách trả nợ", AS_OF, s) == {"type": "number", "answer": 130}
+
+
+def test_imports_spent_avg_price_and_top_supplier():
+    lines = pd.DataFrame({"Mã": ["A"], "Hàng": ["Bia lon"], "SL": [1], "Tiền": [10]})
+    orders = pd.DataFrame({"Mã": ["A"], "Ngày": pd.to_datetime(["2025-03-01"]), "TT": ["ok"]})
+    nhap = pd.DataFrame({"Số phiếu": ["P1", "P2", "P3"], "Ngày nhập": pd.to_datetime(["2025-03-02", "2025-03-09", "2025-03-09"]),
+                         "Tên mặt hàng": ["Bia lon"] * 3, "ĐVT": ["thùng"] * 3, "SL nhập": [2, 6, 1],
+                         "Giá nhập": [100, 120, 999], "Thành tiền": [200, 720, 999], "Nhà cung cấp": ["Cty A", "Cty B", "Cty C"],
+                         "Trạng thái": ["xong", "xong", "Đã hủy"]})
+    prof = {"lines": {"table": "L", "order_id": "Mã", "product": "Hàng", "qty": "SL", "amount": "Tiền"},
+            "orders": {"table": "O", "order_id": "Mã"}, "date": {"table": "O", "column": "Ngày"}}
+    s = Sales({"L": lines, "O": orders, "SoNhapHang": nhap}, prof, AS_OF)
+    assert route("tổng tiền nhập hàng tháng 3/2025 là bao nhiêu", AS_OF, s) == {"type": "number", "answer": 920}
+    assert route("giá nhập bình quân một thùng Bia lon trong tháng 3/2025 là bao nhiêu", AS_OF, s) == \
+        {"type": "number", "answer": 115}  # (200 + 720) / 8, cancelled receipt left out
+    assert route("tháng 3/2025 nhà cung cấp nào được nhập nhiều tiền nhất", AS_OF, s) == {"type": "string", "answer": "Cty B"}

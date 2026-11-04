@@ -149,6 +149,18 @@ class Sales:
                 cache["debt"] = None
         return cache["debt"]
 
+    @property
+    def imports(self):
+        """Rulebook §5 purchases helper (datamate.imports.Imports), or None when no purchase tables are found."""
+        cache = self.__dict__.setdefault("_shared", {})
+        if "imports" not in cache:
+            from datamate.imports import Imports
+            try:
+                cache["imports"] = Imports(self)
+            except (ValueError, KeyError, TypeError):
+                cache["imports"] = None
+        return cache["imports"]
+
     def at(self, as_of: date) -> "Sales":
         """Same shop seen on another day: construction does not depend on as_of, only the queries do."""
         c = copy.copy(self)
