@@ -77,6 +77,19 @@ _ABBR = [(re.compile(p), r) for p, r in [
     (r"\b(dt|đt)\b(?= (tháng|thang|hôm|hom|tuần|tuan|quý|quy|năm|nam|ngày|ngay|của|cua|các|cac|từ|tu|cả|ca)\b)",
      "doanh thu"), (r"\btổng (dt|đt)\b", "tổng doanh thu"),
     (r"\bkh\b(?= (nào|nao|lẻ|le|mua|quen|thân|than|sỉ|si|vip|hàng|hang|nợ|no|còn|con)\b)", "khách"),
+    # accounting abbreviations (user-supplied finance term list, the shop-relevant unambiguous ones)
+    # (?<![\w-]) / (?![\w-]): not inside a product code such as 'HTK-01' or 'GP-129JXK'
+    *[(rf"(?<![\w-]){a}(?![\w-])", b) for a, b in [
+        ("lng", "lợi nhuận gộp"), ("lnst", "lợi nhuận sau thuế"), ("lntt", "lợi nhuận trước thuế"),
+        ("gvhb", "giá vốn hàng bán"), ("htk", "hàng tồn kho"), ("dtt", "doanh thu thuần"), ("cpbh", "chi phí bán hàng"),
+        ("ptkh", "phải thu khách hàng"), ("ptnb", "phải trả người bán"), ("gtgt", "vat")]],
+    (r"\bln\b(?= (gộp|gop|ròng|rong|tháng|thang|tuần|tuan|quý|quy|năm|nam|hôm|hom|của|cua|bao|bn)\b)", "lợi nhuận"),
+    (r"\bcp\b(?= (tháng|thang|nhập|nhap|ship|vận|van|điện|dien|nước|nuoc|mặt|mat|thuê|thue|bán|ban|quản|quan)\b)",
+     "chi phí"), (r"\btổng cp\b", "tổng chi phí"),
+    (r"(?<=\d) ?(trđ|tr đ)(?!\w)", " triệu"),
+    # '2 củ' = 2 triệu, '2 tỏi' = 2 tỷ, but '2 củ hành' is a count: only at the end or before a closing word
+    (r"(?<=\d) ?củ(?=$|[^\w ]| (trở|tro|thì|thi|không|ko|là|la|nha|vậy|vay|ạ|á|rồi|roi)\b)", " triệu"),
+    (r"(?<=\d) ?tỏi(?=$|[^\w ]| (trở|tro|thì|thi|không|ko|là|la|nha|vậy|vay|ạ|á|rồi|roi)\b)", " tỷ"),
     # everyday teencode
     (r"\b(mik|mk|mjk|mềnh)\b", "mình"), (r"\b(trog|trg|trog)\b", "trong"), (r"\bcko\b", "cho"), (r"\bkua\b", "của"),
     (r"\bkon\b", "còn"), (r"\b(jum|zum|dùm)\b", "giùm"), (r"\b(jup|júp)\b", "giúp"), (r"\btih\b", "tính"),

@@ -137,6 +137,12 @@ def test_date_rewrites_leave_day_month_and_sizes_alone():
     ("dh hqua bn", "đơn hàng hôm qua bao nhiêu"),
     ("kh nào mua nhìu nhut trog th3/2026", "khách nào mua nhiều nhất trong tháng 3/2026"),
     ("cho mik hỏi ncc nào nhập nhiều tiền nhất", "cho mình hỏi nhà cung cấp nào nhập nhiều tiền nhất"),
+    ("lng tháng này bn", "lợi nhuận gộp tháng này bao nhiêu"),
+    ("ln tháng trước được bao nhiêu", "lợi nhuận tháng trước được bao nhiêu"),
+    ("gvhb quý 1 là bao nhiêu", "giá vốn hàng bán quý 1 là bao nhiêu"),
+    ("cp nhập hàng tháng 3", "chi phí nhập hàng tháng 3"),
+    ("đơn trên 2 củ", "đơn trên 2 triệu"), ("đơn trên 2củ trở lên", "đơn trên 2 triệu trở lên"),
+    ("htk còn bao nhiêu", "hàng tồn kho còn bao nhiêu"),
 ])
 def test_shop_abbreviations_and_teencode(raw, exp):
     assert normalize_question(raw) == exp
@@ -146,3 +152,8 @@ def test_ambiguous_abbreviations_need_context():
     assert normalize_question("kh") == "kh"                 # 'khách' or 'không': only expanded before a customer word
     assert normalize_question("dt 0901234567") == "dt 0901234567"  # 'điện thoại' here, not 'doanh thu'
     assert normalize_question("ni") == "ni"
+    assert normalize_question("cp thép") == "cp thép"        # 'cổ phiếu' in a stock chat: only before a cost word
+    assert normalize_question("ok ln") == "ok ln"
+    assert "gp-129jxk" in normalize_question("máy bơm GP-129JXK")  # a product code, not 'gross profit'
+    assert "htk-01" in normalize_question("bán bao nhiêu htk-01")            # 'luôn' in teencode: only before a profit word
+    assert normalize_question("bán được 2 củ hành") == "bán được 2 củ hành"  # a count of bulbs, not 2 triệu
