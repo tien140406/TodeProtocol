@@ -130,3 +130,19 @@ def test_date_rewrites_leave_day_month_and_sizes_alone():
     assert normalize_dates("hộp 2 vỉ x 12 viên") == "hộp 2 vỉ x 12 viên"
     assert normalize_dates("tháng 3/2025") == "tháng 3/2025"
     assert normalize_dates("thép d12 cây 11.7m") == "thép d12 cây 11.7m"
+
+
+@_pytest.mark.parametrize("raw,exp", [
+    ("mik mún bit dt tháng ni của wán", "mình muốn biết doanh thu tháng này của quán"),
+    ("dh hqua bn", "đơn hàng hôm qua bao nhiêu"),
+    ("kh nào mua nhìu nhut trog th3/2026", "khách nào mua nhiều nhất trong tháng 3/2026"),
+    ("cho mik hỏi ncc nào nhập nhiều tiền nhất", "cho mình hỏi nhà cung cấp nào nhập nhiều tiền nhất"),
+])
+def test_shop_abbreviations_and_teencode(raw, exp):
+    assert normalize_question(raw) == exp
+
+
+def test_ambiguous_abbreviations_need_context():
+    assert normalize_question("kh") == "kh"                 # 'khách' or 'không': only expanded before a customer word
+    assert normalize_question("dt 0901234567") == "dt 0901234567"  # 'điện thoại' here, not 'doanh thu'
+    assert normalize_question("ni") == "ni"

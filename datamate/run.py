@@ -18,7 +18,11 @@ from datamate.agent import Context, attempt, prepare
 from datamate.answer_format import format_answer
 from datamate.direct import route
 from datamate.gate import kind, llm_may_answer
+from datamate import corrector
+from datamate.linking import normalize_question, shop_words
+from datamate.qtype import guess_type
 from datamate.rewrite import answer_by_rewrite
+from datamate.vnlang import unknown_words
 from datamate.calibrate import Calibrator
 from datamate.fewshot import load_bank, select_fewshots
 from datamate.llm import LLM, candidate_seed
@@ -74,9 +78,17 @@ def solve(q: dict, ctx: Context, llm, n: int, bank: list[dict], calibrator=None,
     if direct:  # question the rulebook library answers exactly: no LLM call
         final = format_answer(direct["type"], direct["answer"]) or {"type": "abstain"}
         return final, {"id": q["id"], "final": final, "route": "direct", "seconds": round(time.time() - t0, 2)}
-    rewritten = None
+    rewritten, corrected = None, q["question"]
+    if ctx.sales is not None and not flags and corrector.available() and unknown_words(q["question"], shop_words(ctx.business)):
+        # words our tables cannot read: the error-correction model replaces only non-words ('mik' -> 'mình')
+        corrected = corrector.correct(normalize_question(q["question"], shop_words(ctx.business)), shop_words(ctx.business))
+        fixed = route(corrected, as_of, ctx.sales.at(as_of)) if corrected != q["question"] else None
+        if fixed and fixed["type"] == guess_type(q["question"]):
+            final = format_answer(fixed["type"], fixed["answer"]) or {"type": "abstain"}
+            return final, {"id": q["id"], "final": final, "route": "corrected", "corrected": corrected,
+                           "seconds": round(time.time() - t0, 2)}
     if ctx.sales is not None and not flags:  # LLM rewrites the question into a phrasing the library answers
-        ans, rewritten = answer_by_rewrite(q["question"], as_of, ctx.sales.at(as_of), llm, hits,
+        ans, rewritten = answer_by_rewrite(corrected, as_of, ctx.sales.at(as_of), llm, hits,
                                            candidate_seed(q["id"], 99))
         if ans:
             final = format_answer(ans["type"], ans["answer"]) or {"type": "abstain"}

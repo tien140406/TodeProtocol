@@ -28,7 +28,8 @@ def _load():
             from transformers import AutoModelForSeq2SeqLM, AutoTokenizer
             tok = AutoTokenizer.from_pretrained(_MODEL)
             dev = "cuda" if torch.cuda.is_available() and os.environ.get("DATAMATE_CORRECTOR_CPU") != "1" else "cpu"
-            m = AutoModelForSeq2SeqLM.from_pretrained(_MODEL).to(dev).eval()
+            m = AutoModelForSeq2SeqLM.from_pretrained(
+                _MODEL, torch_dtype=torch.float16 if dev == "cuda" else torch.float32).to(dev).eval()
             _LOADED.update(m=m, tok=tok, dev=dev)
     return _LOADED["m"], _LOADED["tok"], _LOADED["dev"]
 

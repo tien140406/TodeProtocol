@@ -7,7 +7,9 @@ abstain theo xác suất đã hiệu chỉnh (leave-one-business-out trên train
 ## Model dùng lúc inference
 | Model | Tham số | Nguồn | Ghi chú |
 |---|---|---|---|
-| Qwen3.5-9B | 9,65B | https://huggingface.co/Qwen/Qwen3.5-9B | duy nhất, `enable_thinking=False` |
+| Qwen3.5-9B | 9,65B | https://huggingface.co/Qwen/Qwen3.5-9B | LLM chính, `enable_thinking=False` |
+| yammdd/vietnamese-error-correction (BARTpho-syllable + LoRA, MIT, 19/12/2025) | 0,396B | https://huggingface.co/yammdd/vietnamese-error-correction | chỉ thay từ không phải tiếng Việt khi câu có từ lạ (`datamate/corrector.py`) |
+| **Tổng** | **10,05B** | | ≤ 15B |
 
 Tổng tham số: **9,65B** (≤ 15B; phát hành 27/02/2026, Apache-2.0). Không dùng embedding/reranker. Bản cuối có thể đổi sau bake-off; bảng này sẽ cập nhật theo.
 

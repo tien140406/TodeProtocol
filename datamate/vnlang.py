@@ -71,6 +71,20 @@ _ABBR = [(re.compile(p), r) for p, r in [
     (r"\btm\b", "tiền mặt"), (r"\bck\b", "chuyển khoản"),
     (r"\btotal\b", "tổng"), (r"\brevenue\b", "doanh thu"), (r"\b(bill|bills)\b", "đơn"),
     (r"\bbest seller\b", "bán chạy nhất"),
+    # shop abbreviations (general Vietnamese retail usage)
+    (r"\b(đh|dh)\b", "đơn hàng"), (r"\b(hđ|hd)\b", "hoá đơn"), (r"\bncc\b", "nhà cung cấp"), (r"\btb\b", "trung bình"),
+    (r"\b(slg|sluong|soluong)\b", "số lượng"), (r"\b(đvt|dvt)\b", "đơn vị tính"), (r"\bgtri\b", "giá trị"),
+    (r"\b(dt|đt)\b(?= (tháng|thang|hôm|hom|tuần|tuan|quý|quy|năm|nam|ngày|ngay|của|cua|các|cac|từ|tu|cả|ca)\b)",
+     "doanh thu"), (r"\btổng (dt|đt)\b", "tổng doanh thu"),
+    (r"\bkh\b(?= (nào|nao|lẻ|le|mua|quen|thân|than|sỉ|si|vip|hàng|hang|nợ|no|còn|con)\b)", "khách"),
+    # everyday teencode
+    (r"\b(mik|mk|mjk|mềnh)\b", "mình"), (r"\b(trog|trg|trog)\b", "trong"), (r"\bcko\b", "cho"), (r"\bkua\b", "của"),
+    (r"\bkon\b", "còn"), (r"\b(jum|zum|dùm)\b", "giùm"), (r"\b(jup|júp)\b", "giúp"), (r"\btih\b", "tính"),
+    (r"\b(nhut|nhứt)\b", "nhất"), (r"\b(bit|bik|bít)\b", "biết"), (r"\bhum\b(?= (nay|qua|trước|truoc)\b)", "hôm"),
+    (r"\b(zô|dzô|zo|dzo)\b", "vô"), (r"\b(zậy|dzậy|zay)\b", "vậy"), (r"\bthui\b", "thôi"), (r"\blun\b", "luôn"),
+    (r"\bms\b", "mới"), (r"\bmún\b", "muốn"), (r"\bđag\b", "đang"), (r"\blm\b", "làm"), (r"\bng\b(?= (mua|bán|ban)\b)", "người"),
+    (r"\b(wán|wan)\b", "quán"), (r"\bwá\b", "quá"),
+    (r"\b(tháng|hôm|tuần|năm|bữa|đơn|lần|kỳ|quý) ni\b", r"\1 này"),
 ]]
 _TOKEN = re.compile(r"[^\W\d_]+")
 
