@@ -27,8 +27,9 @@ def main() -> None:
     ap.add_argument("--sample", type=int, default=150)
     ap.add_argument("--seed", type=int, default=7)
     ap.add_argument("--base-url", default="http://127.0.0.1:8080/v1")
+    ap.add_argument("--questions", type=Path, help="other questions file (e.g. noisy train copies); default: split's")
     a = ap.parse_args()
-    qs = [json.loads(x) for x in open(a.split / "questions.jsonl", encoding="utf-8")]
+    qs = [json.loads(x) for x in open(a.questions or a.split / "questions.jsonl", encoding="utf-8")]
     gold = {j["id"]: j for j in map(json.loads, open(a.split / "answers.jsonl", encoding="utf-8"))}
     shops, todo = {}, []
     for q in qs:

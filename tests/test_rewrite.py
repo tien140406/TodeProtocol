@@ -15,7 +15,9 @@ def s():
     return Sales(tables(), PROFILE, AS_OF)
 
 
-def test_rewrite_answered_by_library():
+def test_rewrite_answered_by_library(monkeypatch):
+    import datamate.rewrite as rw
+    monkeypatch.setattr(rw, "STRUCTURED", False)  # free-sentence mode
     ans, r = answer_by_rewrite("tổng giá trị các đơn bán ra tháng 3/2025 là bao nhiêu", AS_OF, s(),
                                Fake("CÂU: doanh thu tháng 3/2025"), [])
     assert r == "doanh thu tháng 3/2025" and ans == {"type": "number", "answer": 195000}
@@ -32,3 +34,27 @@ def test_guards_reject_changed_meaning():
 
 def test_llm_saying_no_means_no_answer():
     assert answer_by_rewrite("khách còn nợ bao nhiêu", AS_OF, s(), Fake("KHÔNG"), [])[0] is None
+
+
+def test_structured_parse_renders_the_chosen_template():
+    from datamate.rewrite import _LINES, answer_by_rewrite
+    import json as _json
+    no = _LINES.index("doanh thu <kỳ>") + 1
+    ans, r = answer_by_rewrite("cửa hàng thu đc bao nhiêu tiền tháng 3/2025", AS_OF, s(),
+                               Fake(_json.dumps({"mau": no, "o": {"<kỳ>": "tháng 3/2025"}})), [])
+    assert r == "doanh thu tháng 3/2025" and ans == {"type": "number", "answer": 195000}
+
+
+def test_render_refuses_missing_slots_and_unoffered_choices():
+    from datamate.rewrite import _LINES, render
+    pay = next(i for i, t in enumerate(_LINES, 1) if t.startswith("doanh thu các đơn trả bằng <tiền mặt"))
+    slot = _LINES[pay - 1].split(" <kỳ>")[0].split("bằng ")[1]
+    assert render(pay, {slot: "bitcoin", "<kỳ>": "tháng 3/2025"}) is None
+    assert render(pay, {slot: "cod"}) is None
+    assert render(999, {}) is None
+
+
+def test_guards_keep_quantity_and_share_questions_apart():
+    assert not _same_question("tháng 3/2025 bán được bao nhiêu chai Bia lon", "doanh thu Bia lon tháng 3/2025", AS_OF, [])
+    assert not _same_question("phần của khách thân thiết trong doanh thu tháng 3/2025 là mấy phần trăm",
+                              "doanh thu từ khách nhóm thân thiết tháng 3/2025", AS_OF, [])
