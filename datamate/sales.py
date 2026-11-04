@@ -342,6 +342,27 @@ class Sales:
         r0 = self.revenue(*prev)
         return _half_up((self.revenue(*cur) - r0) / r0 * 100, 2) if r0 else None
 
+    _PRICE = ("don gia", "don gia ban", "gia ban", "gia ban le", "gia san pham", "gia don vi", "gia 1 dv", "gia le",
+              "gia niem yet", "gia", "price", "don gia d")
+
+    def unit_price(self, day: date, product: str) -> float | None:
+        """Rulebook: price on the lines of `product` in orders placed on `day`, per base unit, before line discount,
+        any order status. None when the shop has no unit price column or the lines disagree."""
+        if "price_col" not in self._shared:
+            by = {re.sub(r"[^a-z0-9 ]", "", norm_key(re.sub(r"(?<=[a-z])(?=[A-Z])", " ", str(c))).replace("_", " ")).strip(): c
+                  for c in self.L.columns if pd.api.types.is_numeric_dtype(self.L[c])}
+            self._shared["price_col"] = next((by[n] for n in self._PRICE if n in by), None)
+        col = self._shared["price_col"]
+        if col is None:
+            return None
+        d = self.df[(self.df["day"] == day) & (self.match(self.df["product"], product) | self.match(self.df["code"], product))]
+        d = d[d["qty"] > 0]
+        if d.empty:
+            return None
+        per_base = pd.to_numeric(self.L.loc[d.index, col], errors="coerce") * d["qty"] / d["base_qty"]
+        vals = per_base.dropna().round(2).unique()
+        return float(vals[0]) if len(vals) == 1 else None
+
     def base_units(self) -> dict:
         """{product: base unit} from lines sold in the base unit (qty == base qty); products never sold so are absent."""
         d = self.df[self.df["unit"].notna() & (self.df["qty"] == self.df["base_qty"]) & (self.df["qty"] > 0)]

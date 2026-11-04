@@ -565,9 +565,74 @@ def _route_debt(q: str, s: str, as_of: date, sales: Sales) -> dict | None:
     return None
 
 
+_OTHER_FILTERS = re.compile(r"\b(khach|nhan vien|ca sang|ca chieu|kenh|nhom|tra bang)\b")
+
+
+def _price_change_day(sales: Sales, product: str, raw: str) -> date | None:
+    """Day the item's price rose to the price the question names, from the shop's price history table."""
+    from datamate.cleaners import parse_number
+    m = re.search(r"\blen (?:gia )?(\d[\d.,]*\s*(?:d|dong|k)?)", raw)
+    new = parse_number(m[1].replace(" ", "")) if m else None
+    if new is None:
+        return None
+    for t in sales._tables.values():
+        cols = {_colfold(c): c for c in t.columns}
+        when = next((cols[c] for c in cols if re.search(r"ngay ap dung", c)), None)
+        price = next((cols[c] for c in cols if re.search(r"gia moi|gia ban le", c)), None)
+        if not when or not price:
+            continue
+        prod = next((c for c in t.columns if c not in (when, price) and Sales.match(t[c].astype(str), product).any()), None)
+        if prod is None:
+            return None
+        h = t[Sales.match(t[prod].astype(str), product)].sort_values(when)
+        prev = None
+        for d, p in zip(pd.to_datetime(h[when], errors="coerce"), pd.to_numeric(h[price], errors="coerce")):
+            if p == new and (prev is None or p > prev) and pd.notna(d):
+                return d.date()  # the first rise to that price
+            prev = p
+    return None
+
+
+def _route_prices(q: str, s: str, raw: str, as_of: date, sales: Sales) -> dict | None:
+    """Unit price of an item on a day; quantity sold N days from a price rise vs the N days before (rulebook)."""
+    if not sales.has_lines or _OTHER_FILTERS.search(s) or not re.search(r"\bgia\b", s):
+        return None
+    pf = _product_filter(sales, s, [])
+    if not pf:
+        return None
+    name = sales.df.loc[pf[0](sales.df).to_numpy(dtype=bool), "product"]
+    if name.nunique() != 1:
+        return None
+    name = name.iloc[0]
+    bases = {p: _fold(u) for p, u in sales.base_units().items()}
+    days = list(dict.fromkeys(p[0] for _, p in _periods(q, s, as_of) if p[0] is not None and p[0] == p[1]))
+    n = re.search(r"\b(\d+) ngay ke tu\b", s)
+    if re.search(r"\b(tang gia|len gia|doi gia)\b", s) and n and _PCT.search(s):
+        unit = re.search(r"\b(?:tinh theo|so|luong ban tinh theo) (\w+)\b", s)
+        if unit and unit[1] in set(bases.values()) and bases.get(name) != unit[1]:
+            return None  # counted in another unit than the item's base unit
+        d = days[0] if len(days) == 1 else (_price_change_day(sales, name, raw) if not days else None)
+        if d is None:
+            return None
+        k = int(n[1])
+        from datetime import timedelta
+        after = sales.qty(d, d + timedelta(days=k - 1), product=name)
+        before = sales.qty(d - timedelta(days=k), d - timedelta(days=1), product=name)
+        return {"type": "percent", "answer": _half_up((after - before) / before * 100, 2)} if before else None
+    unit = re.search(r"\b(?:mot|1) (\w+)\b", s)
+    if re.search(r"\b(don gia|gia ban|gia)\b", s) and len(days) == 1 and unit and not _PCT.search(s) \
+            and not re.search(r"\b(tang|len|doi|giam|von|nhap)\b", s):
+        if bases.get(name) not in (None, unit[1]):
+            return None
+        v = sales.unit_price(days[0], name)
+        return None if v is None else {"type": "number", "answer": int(v) if float(v).is_integer() else v}
+    return None
+
+
 def route_more(q: str, s: str, as_of: date, sales: Sales) -> dict | None:
     raw = _raw(q)
-    for f in (lambda: _route_debt(q, s, as_of, sales), lambda: _route_months(s, sales),
+    for f in (lambda: _route_debt(q, s, as_of, sales), lambda: _route_prices(q, s, raw, as_of, sales),
+              lambda: _route_months(s, sales),
               lambda: _route_customers(q, s, raw, as_of, sales),
               lambda: _route_thresholds(q, s, raw, as_of, sales), lambda: _route_units(q, s, as_of, sales)):
         r = f()

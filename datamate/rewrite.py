@@ -48,7 +48,14 @@ bao nhiêu mặt hàng xuất hiện trong ít nhất <n> đơn <kỳ>
 bao nhiêu đơn có doanh thu từ <x> đồng trở lên <kỳ>
 bao nhiêu ngày có doanh thu từ <x> đồng trở lên <kỳ>
 bán được bao nhiêu <đơn vị> <tên mặt hàng> <kỳ>
-bán được bao nhiêu ly size <m | l>, cộng mọi món <kỳ>"""
+bán được bao nhiêu ly size <m | l>, cộng mọi món <kỳ>
+tính đến hết <ngày>, khách còn nợ cửa hàng tổng cộng bao nhiêu
+tính đến hết <ngày>, có bao nhiêu khách còn nợ cửa hàng
+top <k> khách nợ nhiều nhất tính đến hết <ngày>
+tính đến hết <ngày>, khách còn nợ bao nhiêu ở nhóm tuổi nợ 0–7 ngày, 8–15 ngày và trên 15 ngày
+tính đến hết <ngày>, các khoản nợ quá <n> ngày còn bao nhiêu
+<kỳ> cửa hàng thu được bao nhiêu tiền khách trả nợ
+<kỳ> khách <tên khách> nợ thêm bao nhiêu và trả nợ được bao nhiêu"""
 
 SYSTEM = f"""Bạn chuyển câu hỏi của chủ shop thành ĐÚNG MỘT câu theo một trong các mẫu sau (giữ nguyên nghĩa):
 {TEMPLATES}
@@ -57,7 +64,8 @@ Quy tắc:
 - <kỳ>: chép NGUYÊN VĂN cụm thời gian trong câu hỏi (vd "tháng 3/2025", "tuần trước", "hôm qua", "từ đầu tháng này đến hết hôm nay").
 - Giữ nguyên mọi con số của câu hỏi (top k, ngưỡng, số đơn). Tên mặt hàng, nhóm, hoạt chất: chép đúng như trong dữ liệu.
 - Không thêm điều kiện câu hỏi không có, không bỏ điều kiện câu hỏi có.
-- Câu hỏi không khớp mẫu nào (công nợ, nhập hàng, tồn kho, giá vốn, lãi, giá bán, giao hàng, nhân viên, kênh bán...)
+- <ngày>: chép nguyên văn ngày trong câu hỏi (vd "ngày 15/03/2025", "hôm nay").
+- Câu hỏi không khớp mẫu nào (nhập hàng, tồn kho, giá vốn, lãi, giá bán, giao hàng, nhân viên, kênh bán...)
   thì trả lời KHÔNG.
 Chỉ trả lời một dòng: "CÂU: <câu theo mẫu>" hoặc "KHÔNG"."""
 

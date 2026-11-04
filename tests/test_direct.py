@@ -88,3 +88,18 @@ def test_route_filtered(shop_with_catalogs, q, exp):
 ])
 def test_route_filtered_declines_unknown_values(shop_with_catalogs, q):
     assert route(q, AS_OF, shop_with_catalogs) is None
+
+
+def test_unit_price_and_price_rise_effect():
+    import pandas as pd
+    from datetime import date as _d
+    so = pd.DataFrame({"Mã": ["A", "B", "C", "D"], "Ngày": pd.to_datetime(["2025-03-05", "2025-03-06", "2025-03-10", "2025-03-11"]),
+                       "Hàng": ["Trà đào"] * 4, "SL": [2, 1, 1, 2], "ĐVT": ["ly"] * 4, "Đơn giá": [30000, 30000, 33000, 33000],
+                       "Thành tiền": [60000, 30000, 33000, 66000]})
+    prof = {"lines": {"table": "So", "order_id": "Mã", "product": "Hàng", "qty": "SL", "unit": "ĐVT", "amount": "Thành tiền"},
+            "date": {"table": "So", "column": "Ngày"}}
+    s = Sales({"So": so}, prof, AS_OF)
+    assert route("ngày 10/03/2025 cửa hàng bán Trà đào với đơn giá bao nhiêu một ly", AS_OF, s) == \
+        {"type": "number", "answer": 33000}
+    q = "Trà đào lên giá 33.000đ từ ngày 09/03/2025; so 7 ngày kể từ ngày 09/03/2025 với 7 ngày ngay trước, số ly bán ra tăng hay giảm bao nhiêu %"
+    assert route(q, AS_OF, s) == {"type": "percent", "answer": 0.0}  # 3 ly after vs 3 ly before
