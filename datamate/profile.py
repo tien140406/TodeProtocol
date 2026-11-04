@@ -9,6 +9,7 @@ import pandas as pd
 
 from datamate.cleaners import norm_key
 from datamate.loader import Business, schema_summary
+from datamate.readme_profile import readme_profile
 from datamate.sales import CATEGORIES, Sales
 
 MAX_ROUNDS = 3
@@ -99,6 +100,9 @@ def validate_profile(p: dict, b: Business) -> list[str]:
         if s is not None:
             mapped = {norm_key(v) for c in CATEGORIES for v in st.get(c, [])}
             left = [v for v in s.dropna().astype(str).unique() if norm_key(v) not in mapped]
+            if re.search(r"ghi chu|note|dien giai|mo ta", norm_key(st.get("column"))):
+                # a free-text notes column: unclassified notes count as completed, unless they read like a status
+                left = [v for v in left if re.search(r"\bhuy\b|cancel|tra hang|(?<!kiem )tra lai|hoan (tien|hang)|dang giao|chua giao", norm_key(v))]
             if left:
                 probs.append(f"status: chưa xếp nhóm các giá trị {left[:20]}")
     ret = p.get("returns") or {}
@@ -191,7 +195,7 @@ def normalize_profile(p: dict, b: Business) -> dict:
     return p
 
 
-_AMOUNT_NAMES = ("tien hang", "tong tien hang", "tien ban", "thanh tien", "doanh thu")
+_AMOUNT_NAMES = ("tien hang", "tong tien hang", "gia tri hang", "tien ban", "thanh tien", "doanh thu")
 _PAYMENT_NAMES = ("phuong thuc thanh toan", "hinh thuc thanh toan", "tra bang", "httt", "pttt", "thanh toan bang",
                   "hinh thuc tt", "phuong thuc tt", "payment", "kieu thanh toan")
 _STATUS_NAMES = ("trang thai", "tinh trang", "status", "trang thai don", "trang thai don hang", "tinh trang don")
@@ -249,15 +253,31 @@ def build_profile(b: Business, llm, seed: int = 0) -> tuple[dict | None, list[st
     return best, best_probs
 
 
+def _readme_first(b: Business, as_of: date) -> dict | None:
+    """The profile read off the README (no LLM), when it validates and the library accepts it."""
+    prof = readme_profile(b)
+    prof = normalize_profile(prof, b) if prof else None
+    if not prof or validate_profile(prof, b):
+        return None
+    try:
+        Sales({k: t.df for k, t in b.tables.items()}, prof, as_of)
+    except Exception:
+        return None
+    return prof
+
+
 def shop_sales(b: Business, llm, cache_file: Path, as_of: date) -> tuple[Sales | None, list[str]]:
     """Profile (cached per shop) -> Sales, or None when the profile does not validate or the library rejects it."""
     if cache_file.exists():
         saved = json.loads(cache_file.read_text(encoding="utf-8"))
         prof, probs = saved["profile"], saved["problems"]
     else:
-        prof, probs = build_profile(b, llm)
+        prof, probs, source = _readme_first(b, as_of), [], "readme"
+        if prof is None:  # README outside the known vocabulary, or its profile does not hold: ask the model
+            (prof, probs), source = build_profile(b, llm), "llm"
         cache_file.parent.mkdir(parents=True, exist_ok=True)
-        cache_file.write_text(json.dumps({"profile": prof, "problems": probs}, ensure_ascii=False), encoding="utf-8")
+        cache_file.write_text(json.dumps({"profile": prof, "problems": probs, "source": source}, ensure_ascii=False),
+                              encoding="utf-8")
     if not prof or probs:
         return None, probs or ["không có hồ sơ"]
     try:

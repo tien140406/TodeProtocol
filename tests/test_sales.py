@@ -207,3 +207,15 @@ def test_created_hour_drives_shifts():
     prof = {"lines": {"table": "So", "order_id": "Mã", "product": None, "qty": None, "amount": "Tiền"},
             "date": {"table": "So", "column": "Ngày"}}
     assert Sales({"So": so}, prof, AS_OF).df["hour"].tolist() == [9, 15]
+
+
+def test_unit_conversion_written_as_text_and_blank_units_on_non_goods_lines():
+    so = pd.DataFrame({"HĐ": ["A", "A", "A", "B"], "Ngày": pd.to_datetime(["2025-03-01", "2025-03-01", None, "2025-03-02"]),
+                       "Tên hàng": ["Tã M", "Tã M", "Phí ship", "Sữa"], "SL": [1, 2, None, 3],
+                       "ĐVT": ["thùng", "bịch", None, "lon"], "TT": [400, 200, 20, 300]})
+    dm = pd.DataFrame({"Tên hàng": ["Tã M", "Sữa"], "ĐVT": ["bịch", "lon"], "Quy đổi": ["1 thùng = 4 bịch", None]})
+    prof = {"lines": {"table": "BH", "order_id": "HĐ", "product": "Tên hàng", "qty": "SL", "unit": "ĐVT", "amount": "TT"},
+            "date": {"table": "BH", "column": "Ngày"},
+            "units": {"table": "DM", "product": "Tên hàng", "unit": "ĐVT", "factor": "Quy đổi"}}
+    s = Sales({"BH": so, "DM": dm}, prof, AS_OF)
+    assert s.df["base_qty"].tolist()[:2] == [4, 2] and s.df["base_qty"].iloc[3] == 3

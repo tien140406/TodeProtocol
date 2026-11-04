@@ -69,8 +69,8 @@ def parse_number(x) -> float | None:
         if len(re.findall(r"[.,]", b)) == 1:  # '3,185tr' = 3.185.000: before a unit word one separator is decimal
             v = float(re.sub(r"[.,]", ".", b))
         v *= _MULT[suffix]
-    elif suffix and suffix not in _CURRENCY and not suffix[0].isalpha():
-        return None  # e.g. '2025-07-01', '12/05'
+    elif suffix and suffix not in _CURRENCY and (not suffix[0].isalpha() or "=" in suffix):
+        return None  # e.g. '2025-07-01', '12/05', '1 thùng = 6 bịch' (a conversion); '1 bao 25kg' stays 1
     v = -v if sign == "-" else v
     return int(v) if float(v).is_integer() else v
 

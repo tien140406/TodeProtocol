@@ -1,0 +1,95 @@
+import pandas as pd
+
+from datamate.loader import Business, Table
+from datamate.profile import validate_profile
+from datamate.readme_profile import classify_status, readme_columns, readme_profile
+
+README = """# Dữ liệu biz_x
+
+## File
+- `Don.xlsx` (xlsx)
+
+## Cột trong `Don.xlsx`
+- **Mã HĐ**: mã đơn
+- **Ngày**: ngày bán
+- **TT**: trạng thái đơn
+- **Khách**: tên khách (Khách lẻ nếu không lưu)
+- **Hàng**: tên hàng
+- **SL**: số lượng ghi theo đơn vị của dòng
+- **ĐVT**: đơn vị tính
+- **Tiền**: thành tiền sau giảm
+- **Ghi chú**: ghi chú
+
+## Cột trong `QD.xlsx`, sheet `QuyDoi`
+- **Hàng**: tên hàng
+- **ĐV lớn**: đơn vị lớn (thùng, hộp...)
+- **Hệ số**: hệ số: số đơn vị cơ bản trong 1 đơn vị lớn
+
+## Quy ước
+- **Trả hàng**: tên hàng: không phải một cột
+"""
+
+
+def biz(readme=README):
+    don = pd.DataFrame({"Mã HĐ": ["A", "A", "B"], "Ngày": pd.to_datetime(["2025-03-01"] * 3),
+                        "TT": ["Hoàn thành", "Hoàn thành", "Đã huỷ"], "Khách": ["An", "An", "Khách lẻ"],
+                        "Hàng": ["x", "y", "x"], "SL": [1, 2, 1], "ĐVT": ["cái", "thùng", "cái"],
+                        "Tiền": [10, 20, 10], "Ghi chú": [None, "gấp", None], "_source": "Don.xlsx|Sheet1"})
+    qd = pd.DataFrame({"Hàng": ["y"], "ĐV lớn": ["thùng"], "Hệ số": [6], "_source": "QD.xlsx|QuyDoi"})
+    tables = {k: Table(k, v, list(v.columns)) for k, v in {"Don": don, "QD__QuyDoi": qd}.items()}
+    return Business("biz_x", readme, tables, None, None)
+
+
+def test_readme_columns_only_from_column_sections():
+    cols = readme_columns(README)
+    assert ("Don.xlsx", None, "Mã HĐ", "ma don") in cols
+    assert ("QD.xlsx", "QuyDoi", "Hệ số", "he so") in cols
+    assert not any(c == "Trả hàng" for _, _, c, _ in cols)  # the 'Quy ước' bullets are not columns
+
+
+def test_profile_from_readme_validates():
+    b = biz()
+    p = readme_profile(b)
+    assert p["lines"] == {"table": "Don", "order_id": "Mã HĐ", "product": "Hàng", "product_code": None, "qty": "SL",
+                          "unit": "ĐVT", "base_qty": None, "amount": "Tiền"}
+    assert p["status"]["cancelled"] == ["Đã huỷ"] and p["status"]["completed"] == ["Hoàn thành"]
+    assert p["customer"] == {"table": "Don", "name": "Khách", "walk_in": ["Khách lẻ"]}
+    assert p["units"] == {"table": "QD__QuyDoi", "product": "Hàng", "unit": "ĐV lớn", "factor": "Hệ số"}
+    assert validate_profile(p, b) == []
+
+
+def test_order_level_table_uses_goods_value_of_the_order():
+    readme = "## Cột trong `Don.xlsx`\n- **Mã HĐ**: mã đơn\n- **Ngày**: ngày bán\n- **Tiền**: tiền hàng của đơn: trước giảm giá\n"
+    p = readme_profile(biz(readme))
+    assert p["lines"] == {"table": "Don", "order_id": "Mã HĐ", "product": None, "qty": None, "amount": "Tiền"}
+
+
+def test_unknown_readme_gives_no_profile():
+    assert readme_profile(biz("# Dữ liệu\nbảng đơn hàng")) is None
+
+
+def test_classify_status_leaves_unknown_values_for_the_validator():
+    g = classify_status(["Giao thất bại", "Đang giao", "Đã trả hàng", "xong", "chờ duyệt"])
+    assert g == {"cancelled": ["Giao thất bại"], "returned": ["Đã trả hàng"], "shipping": ["Đang giao"],
+                 "completed": ["xong"]}
+
+
+def test_file_name_template_in_readme_matches_monthly_files():
+    readme = README.replace("`Don.xlsx`", "`Don_T<tháng>_<năm>.xlsx`")
+    b = biz(readme)
+    b.tables["Don"].df["_source"] = "Don_T10_2025.xlsx|Sheet1"
+    b.tables["QD__QuyDoi"].df["Hàng"] = ["y"]  # 'Hàng' also in the catalog: only the file name tells the tables apart
+    assert readme_profile(b)["lines"]["product"] == "Hàng"
+
+
+def test_shop_sales_uses_the_readme_profile_without_calling_the_model(tmp_path):
+    from datetime import date
+
+    from datamate.profile import shop_sales
+
+    class NoLLM:
+        def complete(self, *a, **k):
+            raise AssertionError("the README profile should be enough")
+
+    s, probs = shop_sales(biz(), NoLLM(), tmp_path / "p.json", date(2025, 3, 31))
+    assert s is not None and probs == [] and '"source": "readme"' in (tmp_path / "p.json").read_text(encoding="utf-8")

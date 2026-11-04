@@ -11,7 +11,7 @@ from decimal import ROUND_HALF_UP, Decimal
 
 import pandas as pd
 
-from datamate.cleaners import norm_key
+from datamate.cleaners import norm_key, parse_number
 
 CATEGORIES = ("cancelled", "returned", "shipping", "completed")
 
@@ -283,10 +283,16 @@ class Sales:
         if not u or not lp.get("unit"):
             return df["qty"]
         t = self._tables[u["table"]]
-        factor = {(norm_key(a), norm_key(b)): f for a, b, f in zip(t[u["product"]], t[u["unit"]], t[u["factor"]])}
-        pairs = pd.Series(list(zip(df["product"], L[lp["unit"]])), index=df.index)
-        f = {k: factor.get((norm_key(k[0]), norm_key(k[1])), 1) for k in set(pairs)}  # distinct pairs only
-        return df["qty"] * pairs.map(f).astype(float)
+        factor = {}
+        for a, b, f in zip(t[u["product"]], t[u["unit"]], t[u["factor"]]):
+            m = re.fullmatch(r"\s*([\d.,]+)\s*(.+?)\s*=\s*([\d.,]+)\s*(.+?)\s*", str(f))
+            if m:  # base unit in the unit column, '1 thùng = 6 bịch' in the factor column
+                factor[(norm_key(a), norm_key(m[2]))] = parse_number(m[3]) / (parse_number(m[1]) or 1)
+                factor[(norm_key(a), norm_key(b))] = 1
+            elif parse_number(f) is not None:
+                factor[(norm_key(a), norm_key(b))] = parse_number(f)
+        keys = [(norm_key(a), norm_key(b)) for a, b in zip(df["product"], L[lp["unit"]])]  # strings: NaN-safe
+        return df["qty"] * pd.Series([factor.get(k, 1) for k in keys], index=df.index, dtype=float)
 
     # ---- queries ----
     def _in(self, s: date | None, e: date) -> pd.Series:

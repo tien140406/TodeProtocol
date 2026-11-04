@@ -147,3 +147,25 @@ def test_normalize_fills_payment_column_by_name():
     so = biz().tables["So"].df.assign(**{"Trả bằng": ["cash", "transfer"]})
     p = normalize_profile(json.loads(json.dumps(GOOD)), shop({"So": so}))
     assert p["payment"] == {"table": "So", "column": "Trả bằng"}
+
+
+def test_free_text_notes_as_status_only_need_status_like_notes_classified():
+    from datamate.profile import normalize_profile
+    hd = pd.DataFrame({"Ngày": pd.to_datetime(["2025-03-01"] * 4), "Tiền": [100, 0, 50, 70],
+                       "Ghi chú": ["hẹn chiều lấy", "bảo hành, phiếu 7/7", "kiểm tra lại tuần sau", None]})
+    b = shop({"So": hd})
+    p = {"lines": {"table": "So", "order_id": None, "product": None, "qty": None, "amount": "Tiền"},
+         "date": {"table": "So", "column": "Ngày"},
+         "status": {"table": "So", "column": "Ghi chú", "cancelled": [], "returned": [], "shipping": [], "completed": []}}
+    assert validate_profile(p, b) == []
+    b2 = shop({"So": hd.assign(**{"Ghi chú": ["khách huỷ", None, None, None]})})
+    assert any("khách huỷ" in m for m in validate_profile(p, b2))  # a cancellation hidden in notes must be classified
+
+
+def test_order_level_goods_value_column_is_the_amount():
+    from datamate.profile import normalize_profile
+    hd = pd.DataFrame({"Mã hóa đơn": ["A"], "Ngày": pd.to_datetime(["2025-03-01"]), "TongTien": [110],
+                       "Giá trị hàng": [100]})
+    raw = {"lines": {"table": "hd", "order_id": "Mã hóa đơn", "product": None, "qty": None, "amount": None},
+           "date": {"table": "hd", "column": "Ngày"}}
+    assert normalize_profile(raw, shop({"hd": hd}))["lines"]["amount"] == "Giá trị hàng"

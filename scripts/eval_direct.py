@@ -1,7 +1,7 @@
 """Score the deterministic router (datamate/direct.py) on a split with answers; no LLM calls.
 
-usage: uv run python scripts/eval_direct.py data/train [--wrong]
-Profiles come from .cache/profiles/ (scripts/build_profiles.py). Prints coverage and accuracy per shop.
+usage: uv run python scripts/eval_direct.py data/train [--wrong] [--readme]
+Profiles come from .cache/profiles/ (scripts/build_profiles.py), or with --readme from the README (no LLM). Prints coverage and accuracy per shop.
 """
 import json
 import sys
@@ -11,11 +11,13 @@ from pathlib import Path
 
 from datamate.direct import route
 from datamate.loader import load_cached
+from datamate.profile import normalize_profile, validate_profile
+from datamate.readme_profile import readme_profile
 from datamate.sales import Sales
 from datamate.scorer import score_one
 
 
-def main(split: Path, show_wrong: bool = False) -> None:
+def main(split: Path, show_wrong: bool = False, readme: bool = False) -> None:
     sys.stdout.reconfigure(encoding="utf-8")
     qs = [json.loads(x) for x in open(split / "questions.jsonl", encoding="utf-8")]
     gold = {j["id"]: j for j in map(json.loads, open(split / "answers.jsonl", encoding="utf-8"))}
@@ -23,10 +25,19 @@ def main(split: Path, show_wrong: bool = False) -> None:
     for q in qs:
         b = q["business_id"]
         if b not in shops:
-            f = Path(".cache/profiles") / f"{b}.json"
-            saved = json.loads(f.read_text(encoding="utf-8")) if f.exists() else {}
-            prof = saved.get("profile") if not saved.get("problems") else None  # as in production: LLM path only
-            shops[b] = (load_cached(split / "data" / b, Path(".cache/businesses")), prof)
+            biz = load_cached(split / "data" / b, Path(".cache/businesses"))
+            if readme:
+                prof = readme_profile(biz)
+                prof = normalize_profile(prof, biz) if prof else None
+                probs = validate_profile(prof, biz) if prof else ["README"]
+                if probs:
+                    print("NO_PROFILE", b, probs[:3])
+                prof = None if probs else prof
+            else:
+                f = Path(".cache/profiles") / f"{b}.json"
+                saved = json.loads(f.read_text(encoding="utf-8")) if f.exists() else {}
+                prof = saved.get("profile") if not saved.get("problems") else None  # as in production: LLM path only
+            shops[b] = (biz, prof)
         biz, prof = shops[b]
         if not prof:
             per[b]["no_profile"] += 1
@@ -57,4 +68,4 @@ def main(split: Path, show_wrong: bool = False) -> None:
 
 
 if __name__ == "__main__":
-    main(Path(sys.argv[1]), "--wrong" in sys.argv)
+    main(Path(sys.argv[1]), "--wrong" in sys.argv, "--readme" in sys.argv)

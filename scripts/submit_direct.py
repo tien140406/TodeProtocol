@@ -22,7 +22,7 @@ from datamate.llm import LLM, candidate_seed
 from datamate.rewrite import answer_by_rewrite
 from datamate.unanswerable import unanswerable_flags
 from datamate.loader import cache_path, load_cached, profile_path
-from datamate.profile import normalize_profile, validate_profile
+from datamate.profile import _readme_first, normalize_profile, validate_profile
 from datamate.qtype import guess_type
 from datamate.sales import Sales
 from datamate.vnlang import unknown_words
@@ -33,6 +33,9 @@ CACHE = Path(".cache/businesses")
 def shop(split: Path, b: str):
     d = split / "data" / b
     biz = load_cached(d, CACHE)
+    p = _readme_first(biz, date.today())  # as in production: the README profile first, the cached LLM one otherwise
+    if p is not None:
+        return biz, Sales({k: t.df for k, t in biz.tables.items()}, p, date.today())
     f = profile_path(cache_path(d, CACHE))
     if not f.exists():
         return biz, None
