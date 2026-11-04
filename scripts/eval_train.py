@@ -52,6 +52,7 @@ def main() -> None:
     ap.add_argument("--n", type=int, default=1)
     ap.add_argument("--fewshot", type=Path, default=Path("fewshot/bank.jsonl"))
     ap.add_argument("--out", type=Path, required=True)
+    ap.add_argument("--resume", action="store_true", help="keep questions already in --out, run the rest")
     a = ap.parse_args()
     a.out.mkdir(parents=True, exist_ok=True)
     qs = [json.loads(l) for l in open(a.split / "questions.jsonl", encoding="utf-8")]
@@ -76,9 +77,28 @@ def main() -> None:
         return {"id": q["id"], **sub}, log
 
     t0 = time.time()
-    with ThreadPoolExecutor(a.workers) as ex, open(a.out / "submission.jsonl", "w", encoding="utf-8") as fs, \
-            open(a.out / "log.jsonl", "w", encoding="utf-8") as fl:
-        for i, (sub, log) in enumerate(ex.map(solve, sample), 1):
+    done = set()
+    if a.resume and (a.out / "submission.jsonl").exists():  # keep finished questions, run only the rest
+        def whole(path):  # complete JSON lines only: a killed run may leave half a line
+            out = []
+            for line in open(path, encoding="utf-8"):
+                try:
+                    out.append(json.loads(line))
+                except json.JSONDecodeError:
+                    break
+            return out
+        subs, logs = whole(a.out / "submission.jsonl"), whole(a.out / "log.jsonl")
+        n = min(len(subs), len(logs))
+        for path, rows in (("submission.jsonl", subs[:n]), ("log.jsonl", logs[:n])):
+            (a.out / path).write_text("".join(json.dumps(r, ensure_ascii=False, default=str) + "\n" for r in rows),
+                                      encoding="utf-8")
+        done = {s["id"] for s in subs[:n]}
+        print(f"resume: {len(done)} finished", flush=True)
+    mode = "a" if done else "w"
+    todo = [q for q in sample if q["id"] not in done]
+    with ThreadPoolExecutor(a.workers) as ex, open(a.out / "submission.jsonl", mode, encoding="utf-8") as fs, \
+            open(a.out / "log.jsonl", mode, encoding="utf-8") as fl:
+        for i, (sub, log) in enumerate(ex.map(solve, todo), len(done) + 1):
             fs.write(json.dumps(sub, ensure_ascii=False) + "\n")
             fl.write(json.dumps(log, ensure_ascii=False, default=str) + "\n")
             fs.flush(), fl.flush()
