@@ -75,6 +75,25 @@ _ABBR = [(re.compile(p), r) for p, r in [
 _TOKEN = re.compile(r"[^\W\d_]+")
 
 
+_DATES = [  # other ways people write dates -> d/m/yyyy, m/yyyy, 'tháng m/yyyy'
+    (re.compile(r"\b(\d{4})-(\d{1,2})-(\d{1,2})\b"), r"\3/\2/\1"),
+    (re.compile(r"\b(\d{1,2})[-.](\d{1,2})[-.](\d{4})\b"), r"\1/\2/\3"),
+    (re.compile(r"(?<![\d/])(\d{1,2})/(\d{1,2})/([2-3]\d)(?![\d/])"), r"\1/\2/20\3"),
+    (re.compile(r"\b(\d{4})-(\d{1,2})\b(?!-)"), r"\2/\1"),
+    (re.compile(r"(?<![\d-])(\d{1,2})-(\d{4})\b"), r"\1/\2"),
+    (re.compile(r"\b(?:th|t)\.?(\d{1,2})(?=[/ ]|$)"), r"tháng \1"),
+    (re.compile(r"(?<![\d/])(1[0-2]|0?[1-9])/([2-3]\d)(?![\d/])"), r"\1/20\2"),  # 3/25 = 3/2025: a month is never > 12
+    # a bare m/yyyy is a month: '03/2026' -> 'tháng 03/2026' (not after tháng/quý, not inside d/m/yyyy)
+    (re.compile(r"(?<![\d/])(?<!tháng )(?<!thang )(?<!quý )(?<!quy )(1[0-2]|0?[1-9])/(20\d{2})\b"), r"tháng \1/\2"),
+]
+
+
+def normalize_dates(q: str) -> str:
+    for rx, rep in _DATES:
+        q = rx.sub(rep, q)
+    return q
+
+
 def normalize_question(q: str, keep: set[str] | None = None) -> str:
     """Lowercase NFC text with raw telex decoded and abbreviations expanded; words in `keep` (shop names) untouched."""
     q = re.sub(r"\s+", " ", unicodedata.normalize("NFC", q).lower()).strip()
@@ -89,7 +108,7 @@ def normalize_question(q: str, keep: set[str] | None = None) -> str:
     q = _TOKEN.sub(fix, q)
     for rx, rep in _ABBR:
         q = rx.sub(rep, q)
-    return q
+    return normalize_dates(q)  # after telex: 'quys 3/2025' must read 'quý 3/2025' before the bare-month rule
 
 
 _TONES = set(_TONE.values())

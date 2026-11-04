@@ -106,3 +106,27 @@ def test_prompt_lists_unknown_words():
 def test_unknown_words_ignore_codes_and_currency():
     from datamate.vnlang import unknown_words
     assert unknown_words("lên giá 105.000đ, nhân viên mã NV002 bán bao nhiêu") == []
+
+
+import pytest as _pytest
+
+
+@_pytest.mark.parametrize("raw,exp", [
+    ("doanh thu th2/2026", "doanh thu tháng 2/2026"),
+    ("dthu tháng 3/25 bao nhiêu", "tháng 3/2025"),
+    ("đơn ngày 05/03/26", "05/03/2026"),
+    ("doanh thu 03-2026", "03/2026"),
+    ("ngày 2026-03-05", "05/03/2026"),
+    ("t11/2025 bán được", "tháng 11/2025"),
+])
+def test_other_date_writings_become_standard(raw, exp):
+    from datamate.vnlang import normalize_dates
+    assert exp in normalize_dates(raw.lower())
+
+
+def test_date_rewrites_leave_day_month_and_sizes_alone():
+    from datamate.vnlang import normalize_dates
+    assert normalize_dates("ngày 25/12 bán") == "ngày 25/12 bán"      # day/month without a year
+    assert normalize_dates("hộp 2 vỉ x 12 viên") == "hộp 2 vỉ x 12 viên"
+    assert normalize_dates("tháng 3/2025") == "tháng 3/2025"
+    assert normalize_dates("thép d12 cây 11.7m") == "thép d12 cây 11.7m"
