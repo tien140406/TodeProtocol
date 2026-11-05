@@ -94,7 +94,10 @@ _KEEP = ["khach", "nhan vien", "loi", "lai", "von", "chi phi", "ca sang", "ca ch
 _NUMS = re.compile(r"\d[\d.,]*")
 _UNITS = (r"chai|tuyp|hop|goi|bo|dia|ly|cai|kg|lon|thung|vien|vi|cuon|cay|bao|bich|chiec|phan|to|suat|m3|xe|binh|loc|ong"
           r"|lo|doi|met|tam|bich|hu|can|qua|trai")
-_COUNT_Q = rf"\b(bao nhieu|may|so|bn)( \w+)? ({_UNITS})\b"
+_COUNT_Q = rf"\b(bao nhieu|may|so|bn)( \w+)? ({_UNITS})\b(?! tram)"  # 'mấy phần trăm' is a share, not portions
+# a condition word the rewrite may add when the question already says it another way
+_IMPLIED = {"khach": r"\b(ai|nguoi nao|thang nao|ong nao|ba nao) (mua|chi)\b",
+            "ton": r"\b(trong kho|con (lai )?(bao nhieu|may|bn))\b"}
 _SHARE_Q = r"%|\b(phan tram|fan tram|t[iy] trong|chiem)\b"
 STRUCTURED = os.environ.get("DATAMATE_REWRITE", "structured") == "structured"  # 'free' = model writes the sentence
 _PAY_WORDS = r"\b(thanh toan|tra bang|tien mat|chuyen khoan|vi dien tu|cod|thu ho|ghi no|quet the)\b"
@@ -126,7 +129,8 @@ def _same_question(q: str, r: str, as_of: date, hits: list[EntityHit]) -> bool:
         in_q, in_r = re.search(rf"\b{w}\b", fq), re.search(rf"\b{w}\b", fr)
         if in_q and not in_r:
             return False
-        if in_r and not in_q and w not in ("nhom", "tra bang") and not (w == "ke don" and re.search(r"\bdon bac si\b", fq)):
+        if in_r and not in_q and w not in ("nhom", "tra bang") and not (w == "ke don" and re.search(r"\bdon bac si\b", fq)) \
+                and not (w in _IMPLIED and re.search(_IMPLIED[w], fq)):
             return False
     if re.search(r"\btra bang\b", fr) and not re.search(_PAY_WORDS, fq):
         return False

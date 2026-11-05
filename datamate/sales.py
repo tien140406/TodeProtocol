@@ -462,7 +462,35 @@ class Sales:
     def base_units(self) -> dict:
         """{product: base unit} from lines sold in the base unit (qty == base qty); products never sold so are absent."""
         d = self.df[self.df["unit"].notna() & (self.df["qty"] == self.df["base_qty"]) & (self.df["qty"] > 0)]
-        return {p: u.mode().iloc[0] for p, u in d.groupby("product")["unit"]} if len(d) else {}
+        if len(d):
+            return {p: u.mode().iloc[0] for p, u in d.groupby("product")["unit"]}
+        if not self.df["unit"].isna().all():
+            return {}
+        if "catalog_units" not in self._shared:  # same catalog for every as_of view
+            self._shared["catalog_units"] = self._catalog_units()
+        return self._shared["catalog_units"]
+
+    def _catalog_units(self) -> dict:
+        """Lines without a unit column: {product: base unit} from a catalog listing (nearly) every product sold."""
+        prods = set(self.df["product"].dropna())
+        code_of = self.df.dropna(subset=["product"]).drop_duplicates("product").set_index("product")["code"].astype(str)
+        for name, t in self._tables.items():
+            if name == self._lines_table:
+                continue
+            ucol = next((c for c in t.columns if re.fullmatch(r"(don vi co ban|dvt co ban|dv co ban|don vi tinh|dvt|don vi)",
+                                                            norm_key(c).replace("_", " ").replace(".", ""))), None)
+            if not ucol:
+                continue
+            for k in t.columns:
+                if k in (ucol, "_source"):
+                    continue
+                unit = dict(zip(t[k].astype(str).str.strip(), t[ucol]))
+                by_name = {p: unit.get(str(p).strip()) for p in prods}
+                by_code = {p: unit.get(code_of.get(p, "")) for p in prods}
+                for m in (by_name, by_code):
+                    if sum(pd.notna(u) for u in m.values()) >= 0.9 * len(prods):
+                        return {p: u for p, u in m.items() if pd.notna(u)}
+        return {}
 
     @_period(1)
     def revenue_by(self, kind: str, s, e) -> dict:

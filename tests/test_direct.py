@@ -103,3 +103,9 @@ def test_unit_price_and_price_rise_effect():
         {"type": "number", "answer": 33000}
     q = "Trà đào lên giá 33.000đ từ ngày 09/03/2025; so 7 ngày kể từ ngày 09/03/2025 với 7 ngày ngay trước, số ly bán ra tăng hay giảm bao nhiêu %"
     assert route(q, AS_OF, s) == {"type": "percent", "answer": 0.0}  # 3 ly after vs 3 ly before
+
+
+def test_product_names_fold_like_the_question():
+    from datamate.direct import _fold, _text
+    for name in ("Pin Panasonic AA", "Telfast HD 180mg hộp 3 vỉ x 10 viên", "Enterogermina 2 tỷ/5ml hộp 20 ống"):
+        assert _fold(name) in _text(f"doanh thu {name} tháng 7/2025")  # telex ('AA'), abbreviations ('HD'), '/'

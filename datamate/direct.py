@@ -3,13 +3,13 @@
 route() answers only when every word of the question is understood: any leftover word may be a filter
 (a product, customer, channel, shift...) the library would ignore, so the question goes to the LLM path instead.
 """
+import functools
 import re
 from datetime import date, timedelta
 
 import pandas as pd
 
 from datamate import periods as P
-from datamate.cleaners import norm_key
 from datamate.linking import normalize_question, telex_fold
 from datamate.sales import Sales, _half_up
 from datamate.unanswerable import question_periods
@@ -150,8 +150,10 @@ _RX_Q = re.compile(r"(?:cac )?(?:mat )?(?:thuoc|hang) (khong )?(?:phai )?ke don|
 _INGR_Q = re.compile(r"(?:cac )?thuoc (?:co )?(?:hoat chat|chua) ((?:[a-z0-9]+ ?){1,8})")
 
 
+@functools.lru_cache(maxsize=None)
 def _fold(v) -> str:
-    return re.sub(r"\s+", " ", re.sub(r"[^\w%]+", " ", norm_key(v))).strip()
+    """A data value folded exactly like the question (_text): 'Pin Panasonic AA' must not lose its 'AA' to telex."""
+    return _text(str(v))
 
 
 def _colfold(c: str) -> str:
@@ -527,9 +529,11 @@ def _route_thresholds(q: str, s: str, raw: str, as_of: date, sales: Sales) -> di
 
 def _route_units(q: str, s: str, as_of: date, sales: Sales) -> dict | None:
     """'bán được bao nhiêu kg Nếp cái': base-unit quantity, only when the asked unit is the item's base unit."""
-    if not sales.has_lines or not sales.df["unit"].notna().any():
+    if not sales.has_lines:
         return None
-    bases = {p: _fold(u) for p, u in sales.base_units().items()}
+    bases = {p: _fold(u) for p, u in sales.base_units().items()}  # from the lines, or the catalog when they have no unit
+    if not bases:
+        return None
     units = set(bases.values())
     m = re.search(r"\b(?:bao nhieu|may|so) (\w+)\b", s)
     if not m or m[1] not in units:

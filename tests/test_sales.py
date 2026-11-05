@@ -230,3 +230,12 @@ def test_named_lines_without_quantity_are_not_goods():
             "date": {"table": "BH", "column": "Ngày"}}
     s = Sales({"BH": so}, prof, AS_OF)
     assert s.revenue(*MARCH) == 850 and s.best_sellers(*MARCH, k=5) == ["Sữa", "Tã M"]
+
+
+def test_base_units_from_the_catalog_when_lines_have_no_unit():
+    so = pd.DataFrame({"HĐ": ["A", "B"], "Ngày": pd.to_datetime(["2025-03-01", "2025-03-02"]), "Mã": ["SP1", "SP2"],
+                       "Tên": ["Siro ho", "Kem bôi"], "SL": [2, 1], "TT": [100, 50]})
+    sp = pd.DataFrame({"Mã hàng": ["SP1", "SP2", "SP3"], "Đơn vị cơ bản": ["chai", "tuýp", "hộp"]})
+    prof = {"lines": {"table": "BH", "order_id": "HĐ", "product": "Tên", "product_code": "Mã", "qty": "SL", "amount": "TT"},
+            "date": {"table": "BH", "column": "Ngày"}}
+    assert Sales({"BH": so, "SP": sp}, prof, AS_OF).base_units() == {"Siro ho": "chai", "Kem bôi": "tuýp"}

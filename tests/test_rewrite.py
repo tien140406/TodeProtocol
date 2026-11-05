@@ -58,3 +58,13 @@ def test_guards_keep_quantity_and_share_questions_apart():
     assert not _same_question("tháng 3/2025 bán được bao nhiêu chai Bia lon", "doanh thu Bia lon tháng 3/2025", AS_OF, [])
     assert not _same_question("phần của khách thân thiết trong doanh thu tháng 3/2025 là mấy phần trăm",
                               "doanh thu từ khách nhóm thân thiết tháng 3/2025", AS_OF, [])
+
+
+def test_guard_accepts_the_same_question_said_another_way():
+    from datetime import date
+    from datamate.rewrite import _same_question
+    d = date(2026, 6, 12)
+    assert _same_question("Tháng 6/2025 ai mua hàng nhiều tiền nhất?", "khách nào chi nhiều tiền nhất tháng 6/2025", d, [])
+    assert _same_question("So cùng kỳ năm trước, doanh thu tháng 1/2026 tăng/giảm mấy phần trăm?",
+                          "doanh thu tháng 1/2026 tăng hay giảm bao nhiêu % so với cùng kỳ năm trước", d, [])
+    assert not _same_question("tháng 8/2025 bán ra bn bộ van dây gas", "doanh thu bộ van dây gas tháng 8/2025", d, [])
