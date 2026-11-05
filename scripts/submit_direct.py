@@ -16,6 +16,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 from datamate import corrector
 from datamate.answer_format import format_answer
+from datamate.audit import repair
 from datamate.direct import route
 from datamate.linking import link_entities, normalize_question, shop_words
 from datamate.llm import LLM, candidate_seed
@@ -24,7 +25,6 @@ from datamate.unanswerable import unanswerable_flags
 from datamate.loader import cache_path, load_cached, profile_path
 from datamate.profile import _readme_first, normalize_profile, validate_profile
 from datamate.qtype import guess_type
-from datamate.sales import Sales
 from datamate.vnlang import unknown_words
 
 CACHE = Path(".cache/businesses")
@@ -34,21 +34,12 @@ def shop(split: Path, b: str):
     d = split / "data" / b
     biz = load_cached(d, CACHE)
     p = _readme_first(biz, date.today())  # as in production: the README profile first, the cached LLM one otherwise
-    if p is not None:
-        return biz, Sales({k: t.df for k, t in biz.tables.items()}, p, date.today())
-    f = profile_path(cache_path(d, CACHE))
-    if not f.exists():
-        return biz, None
-    saved = json.loads(f.read_text(encoding="utf-8"))
-    if not saved.get("profile"):
-        return biz, None
-    p = normalize_profile(saved["profile"], biz)
-    if validate_profile(p, biz):
-        return biz, None
-    try:
-        return biz, Sales({k: t.df for k, t in biz.tables.items()}, p, date.today())
-    except Exception:
-        return biz, None
+    if p is None:
+        f = profile_path(cache_path(d, CACHE))
+        saved = json.loads(f.read_text(encoding="utf-8")) if f.exists() else {}
+        p = normalize_profile(saved["profile"], biz) if saved.get("profile") else None
+        p = None if p is None or validate_profile(p, biz) else p
+    return biz, (repair(p, biz, date.today())[0] if p else None)  # audited against the shop's own data
 
 
 def main(split: Path, out: Path, rewrite_url: str | None = None) -> None:

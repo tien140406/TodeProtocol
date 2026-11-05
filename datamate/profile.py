@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pandas as pd
 
+from datamate.audit import repair
 from datamate.cleaners import norm_key
 from datamate.loader import Business, schema_summary
 from datamate.readme_profile import readme_profile
@@ -259,11 +260,8 @@ def _readme_first(b: Business, as_of: date) -> dict | None:
     prof = normalize_profile(prof, b) if prof else None
     if not prof or validate_profile(prof, b):
         return None
-    try:
-        Sales({k: t.df for k, t in b.tables.items()}, prof, as_of)
-    except Exception:
-        return None
-    return prof
+    s, prof, _ = repair(prof, b, as_of)  # the data must agree with the profile, or the model gets its turn
+    return prof if s is not None else None
 
 
 def shop_sales(b: Business, llm, cache_file: Path, as_of: date) -> tuple[Sales | None, list[str]]:
@@ -280,7 +278,5 @@ def shop_sales(b: Business, llm, cache_file: Path, as_of: date) -> tuple[Sales |
                               encoding="utf-8")
     if not prof or probs:
         return None, probs or ["không có hồ sơ"]
-    try:
-        return Sales({k: t.df for k, t in b.tables.items()}, prof, as_of), []
-    except Exception as e:  # a profile that passed validation can still trip the library: fall back to the LLM path
-        return None, [f"Sales: {type(e).__name__}: {e}"]
+    s, _, probs = repair(prof, b, as_of)  # a profile the shop's own data contradicts: router abstains on the shop
+    return s, probs

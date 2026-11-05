@@ -31,10 +31,12 @@ README = """# Dữ liệu biz_x
 
 
 def biz(readme=README):
-    don = pd.DataFrame({"Mã HĐ": ["A", "A", "B"], "Ngày": pd.to_datetime(["2025-03-01"] * 3),
-                        "TT": ["Hoàn thành", "Hoàn thành", "Đã huỷ"], "Khách": ["An", "An", "Khách lẻ"],
-                        "Hàng": ["x", "y", "x"], "SL": [1, 2, 1], "ĐVT": ["cái", "thùng", "cái"],
-                        "Tiền": [10, 20, 10], "Ghi chú": [None, "gấp", None], "_source": "Don.xlsx|Sheet1"})
+    don = pd.DataFrame({"Mã HĐ": ["A", "A", "B", "C", "D"], "Ngày": pd.to_datetime(["2025-03-01"] * 5),
+                        "TT": ["Hoàn thành", "Hoàn thành", "Đã huỷ", "Hoàn thành", "Hoàn thành"],
+                        "Khách": ["An", "An", "Khách lẻ", "An", "An"], "Hàng": ["x", "y", "x", "x", "x"],
+                        "SL": [1, 2, 1, 1, 1], "ĐVT": ["cái", "thùng", "cái", "cái", "cái"],
+                        "Tiền": [10, 20, 10, 10, 10], "Ghi chú": [None, "gấp", None, None, None],
+                        "_source": "Don.xlsx|Sheet1"})  # 1 cancelled order in 4: a plausible shop for the audit
     qd = pd.DataFrame({"Hàng": ["y"], "ĐV lớn": ["thùng"], "Hệ số": [6], "_source": "QD.xlsx|QuyDoi"})
     tables = {k: Table(k, v, list(v.columns)) for k, v in {"Don": don, "QD__QuyDoi": qd}.items()}
     return Business("biz_x", readme, tables, None, None)

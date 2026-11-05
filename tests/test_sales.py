@@ -218,4 +218,15 @@ def test_unit_conversion_written_as_text_and_blank_units_on_non_goods_lines():
             "date": {"table": "BH", "column": "Ngày"},
             "units": {"table": "DM", "product": "Tên hàng", "unit": "ĐVT", "factor": "Quy đổi"}}
     s = Sales({"BH": so, "DM": dm}, prof, AS_OF)
-    assert s.df["base_qty"].tolist()[:2] == [4, 2] and s.df["base_qty"].iloc[3] == 3
+    assert s.df["base_qty"].tolist() == [4, 2, 3]  # the 'Phí ship' line (no quantity) is no goods
+
+
+def test_named_lines_without_quantity_are_not_goods():
+    so = pd.DataFrame({"HĐ": ["A", "A", "A", "B", "C"], "Ngày": pd.to_datetime(["2025-03-01", None, None, "2025-03-02",
+                                                                                "2025-03-03"]),
+                       "Tên hàng": ["Tã M", "Voucher", "Phí ship", "Sữa", "Sữa"], "SL": [1, None, None, 2, 1],
+                       "TT": [400, -20, 25, 300, 150]})
+    prof = {"lines": {"table": "BH", "order_id": "HĐ", "product": "Tên hàng", "qty": "SL", "amount": "TT"},
+            "date": {"table": "BH", "column": "Ngày"}}
+    s = Sales({"BH": so}, prof, AS_OF)
+    assert s.revenue(*MARCH) == 850 and s.best_sellers(*MARCH, k=5) == ["Sữa", "Tã M"]

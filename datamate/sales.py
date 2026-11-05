@@ -92,6 +92,10 @@ class Sales:
                 L = L[L[lp["product"]].notna()]  # a line without a product is a subtotal row
                 L = L.assign(**{oid: L[oid].groupby(L["_source"]).ffill() if "_source" in L else L[oid].ffill()})
             L = L.drop_duplicates(subset=[c for c in L.columns if c != "_source"])
+        if lp.get("qty") and lp.get("product"):
+            blank = L[lp["product"]].notna() & pd.to_numeric(L[lp["qty"]], errors="coerce").isna()
+            if 0 < blank.mean() < 0.5:  # a named line without a quantity is no goods ('Voucher', 'Phí ship', 'Dùng 200 điểm'):
+                L = L[~blank]           # §1 revenue takes neither order discounts nor delivery fees
         self.L = L
         order = L[lp["order_id"]].astype(str).str.strip() if lp.get("order_id") else L.index.astype(str).to_series(index=L.index)
         item = lp.get("product") or lp.get("product_code")  # only a code column: the code is the item
