@@ -92,6 +92,9 @@ class Sales:
                 L = L[L[lp["product"]].notna()]  # a line without a product is a subtotal row
                 L = L.assign(**{oid: L[oid].groupby(L["_source"]).ffill() if "_source" in L else L[oid].ffill()})
             L = L.drop_duplicates(subset=[c for c in L.columns if c != "_source"])
+        if profile.get("non_goods") and lp.get("product"):  # the README says these lines are no goods
+            rx = re.compile("|".join(f"(?:{x})" for x in profile["non_goods"]), re.I)
+            L = L[~L[lp["product"]].astype(str).map(lambda v: bool(rx.fullmatch(v)))]
         if lp.get("qty") and lp.get("product"):
             blank = L[lp["product"]].notna() & pd.to_numeric(L[lp["qty"]], errors="coerce").isna()
             if 0 < blank.mean() < 0.5:  # a named line without a quantity is no goods ('Voucher', 'Phí ship', 'Dùng 200 điểm'):

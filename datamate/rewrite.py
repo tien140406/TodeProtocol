@@ -100,6 +100,8 @@ _IMPLIED = {"khach": r"\b(ai|nguoi nao|thang nao|ong nao|ba nao) (mua|chi)\b",
             "ton": r"\b(trong kho|con (lai )?(bao nhieu|may|bn))\b"}
 _SHARE_Q = r"%|\b(phan tram|fan tram|t[iy] trong|chiem)\b"
 STRUCTURED = os.environ.get("DATAMATE_REWRITE", "structured") == "structured"  # 'free' = model writes the sentence
+VOTES = int(os.environ.get("DATAMATE_REWRITE_VOTES", "2"))  # rewrites that must agree before the answer is given
+VOTE_TEMPERATURE = 0.7
 _PAY_WORDS = r"\b(thanh toan|tra bang|tien mat|chuyen khoan|vi dien tu|cod|thu ho|ghi no|quet the)\b"
 _TEMPLATE_WORDS = set(_fold(re.sub(r"<[^>]*>", " ", TEMPLATES)).split())
 _PAY_ONLY = {"tien", "mat", "chuyen", "khoan", "vi", "dien", "tu", "cod", "ghi", "no"} - _MORE_VOCAB
@@ -209,10 +211,10 @@ def render(template_no: int, slots: dict) -> str | None:
     return out
 
 
-def parse(q: str, llm, sales: Sales, hits: list[EntityHit], seed: int = 0) -> str | None:
+def parse(q: str, llm, sales: Sales, hits: list[EntityHit], seed: int = 0, temperature: float = 0.0) -> str | None:
     msgs = [{"role": "system", "content": _structured_prompt()},
             {"role": "user", "content": f"{_shop_values(sales, hits)}\nCâu hỏi: {q}".strip()}]
-    out = llm.complete(msgs, seed=seed, temperature=0.0, max_tokens=160)
+    out = llm.complete(msgs, seed=seed, temperature=temperature, max_tokens=160)
     m = re.search(r"\{.*\}", out, re.S)
     try:
         j = json.loads(m[0]) if m else None
@@ -223,12 +225,28 @@ def parse(q: str, llm, sales: Sales, hits: list[EntityHit], seed: int = 0) -> st
     return render(int(j["mau"]), j.get("o") or {})
 
 
-def answer_by_rewrite(q: str, as_of: date, sales: Sales, llm, hits: list[EntityHit], seed: int = 0):
-    """(answer dict | None, rewritten question | None)."""
-    r = (parse if STRUCTURED else rewrite)(q, llm, sales, hits, seed)
+def _one(q: str, as_of: date, sales: Sales, llm, hits: list[EntityHit], seed: int, temperature: float):
+    r = parse(q, llm, sales, hits, seed, temperature) if STRUCTURED else rewrite(q, llm, sales, hits, seed)
     if not r or not _same_question(q, r, as_of, hits):
         return None, r
     ans = route(r, as_of, sales)
     if ans is None or ans["type"] != guess_type(q):
         return None, r
     return ans, r
+
+
+def rewrite_answers(q: str, as_of: date, sales: Sales, llm, hits: list[EntityHit], seed: int = 0, votes: int = 1):
+    """[(answer | None, rewritten)] per vote: the first greedy, the others sampled (VOTE_TEMPERATURE, fixed seeds)."""
+    return [_one(q, as_of, sales, llm, hits, seed + i, 0.0 if i == 0 else VOTE_TEMPERATURE) for i in range(votes)]
+
+
+def agreed(outs: list) -> dict | None:
+    """The answer every vote gave, or None (one disagreeing or failing vote is enough to abstain)."""
+    first = outs[0][0]
+    return first if first is not None and all(a == first for a, _ in outs) else None
+
+
+def answer_by_rewrite(q: str, as_of: date, sales: Sales, llm, hits: list[EntityHit], seed: int = 0):
+    """(answer dict | None, rewritten question | None); with DATAMATE_REWRITE_VOTES > 1 the votes must agree."""
+    outs = rewrite_answers(q, as_of, sales, llm, hits, seed, VOTES)
+    return agreed(outs), outs[0][1]

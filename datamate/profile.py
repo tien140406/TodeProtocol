@@ -10,7 +10,7 @@ import pandas as pd
 from datamate.audit import repair
 from datamate.cleaners import norm_key
 from datamate.loader import Business, schema_summary
-from datamate.readme_profile import readme_profile
+from datamate.readme_profile import non_goods, readme_profile
 from datamate.sales import CATEGORIES, Sales
 
 MAX_ROUNDS = 3
@@ -131,6 +131,8 @@ ORDER_ROLES = ("date", "status", "customer", "staff", "payment")
 def normalize_profile(p: dict, b: Business) -> dict:
     """Fix structure the model gets wrong but code can infer: nested roles, missing orders join."""
     p = json.loads(json.dumps(p))
+    if "non_goods" not in p and non_goods(b.readme):  # README-declared non-goods lines ('Voucher', 'Phí ship')
+        p["non_goods"] = non_goods(b.readme)
     for spec in p.values():  # 'So_chi_tiet' for 'Bao_cao__So_chi_tiet': the model drops the file prefix
         if isinstance(spec, dict) and spec.get("table") and spec["table"] not in b.tables:
             alt = [k for k in b.tables if k.endswith("__" + spec["table"])]

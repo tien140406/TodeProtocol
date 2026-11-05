@@ -153,3 +153,17 @@ def readme_profile(b) -> dict | None:
             p["units"] = {"table": t, "product": prod, "unit": u, "factor": f}
             break
     return p
+
+
+def non_goods(readme: str) -> list[str]:
+    """Regexes for the item names a README sentence calls 'không phải hàng' ('Voucher', 'Dùng <n> điểm', 'Phí ship').
+
+    A README that writes 'dòng hàng "Phí phục vụ"' (a fee that counts as revenue) gives nothing: only the sentences
+    saying the lines are no goods do.
+    """
+    out = []
+    for sent in re.split(r"(?<=[.;])\s+|\n", readme or ""):
+        if re.search(r"không phải (mặt )?hàng", sent):
+            for name in re.findall(r"[\"“]([^\"”]{2,40})[\"”]", sent):
+                out.append(r"\s*" + r".+?".join(map(re.escape, re.split(r"<[^>]+>", name.strip()))) + r"\s*")
+    return out

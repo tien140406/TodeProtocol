@@ -20,7 +20,7 @@ from datamate.audit import repair
 from datamate.direct import route
 from datamate.linking import link_entities, normalize_question, shop_words
 from datamate.llm import LLM, candidate_seed
-from datamate.rewrite import answer_by_rewrite
+from datamate.rewrite import agreed, rewrite_answers
 from datamate.unanswerable import unanswerable_flags
 from datamate.loader import cache_path, load_cached, profile_path
 from datamate.profile import _readme_first, normalize_profile, validate_profile
@@ -68,12 +68,13 @@ def main(split: Path, out: Path, rewrite_url: str | None = None) -> None:
                         r, how = r2, "corrected"
                 if r is not None:
                     final = format_answer(r["type"], r["answer"]) or {"type": "abstain"}
+                elif unanswerable_flags(q["question"], as_of, biz):  # the rules: 46/46 right on train
+                    final, how = {"type": "unanswerable"}, "unanswerable"
             except Exception:  # one bad question must not stop the file
                 final, how = {"type": "abstain"}, "error"
         c[how] += 1
         rows.append({"id": q["id"], **final})
-        if how == "abstain" and s is not None and rewrite_url and \
-                not unanswerable_flags(q["question"], date.fromisoformat(q["as_of_date"]), biz):
+        if how == "abstain" and s is not None and rewrite_url:  # flagged ones are 'unanswerable' already
             later.append((len(rows) - 1, q, text))
         if i % 100 == 0:
             print(f"{i}/{len(qs)} {dict(c)}", flush=True)
@@ -85,19 +86,26 @@ def main(split: Path, out: Path, rewrite_url: str | None = None) -> None:
             biz, s = shops[q["business_id"]]
             as_of = date.fromisoformat(q["as_of_date"])
             try:
-                ans, _ = answer_by_rewrite(text, as_of, s.at(as_of), llm, link_entities(q["question"], biz),
-                                           candidate_seed(q["id"], 99))
+                outs = rewrite_answers(text, as_of, s.at(as_of), llm, link_entities(q["question"], biz),
+                                       candidate_seed(q["id"], 99), votes=2)
             except Exception:
-                ans = None
-            return i, ans
+                outs = [(None, None)]
+            return i, outs
 
+        single = list(rows)  # the same run with one vote: comparing the two files measures the votes
         with ThreadPoolExecutor(4) as ex:
-            for n, (i, ans) in enumerate(ex.map(one, later), 1):
-                if ans is not None and ans["type"] == guess_type(qs[i]["question"]):
-                    rows[i] = {"id": rows[i]["id"], **(format_answer(ans["type"], ans["answer"]) or {"type": "abstain"})}
-                    c["rewrite"] += rows[i]["type"] != "abstain"
+            for n, (i, outs) in enumerate(ex.map(one, later), 1):
+                for target, ans, key in ((rows, agreed(outs), "rewrite"), (single, outs[0][0], "rewrite_1vote")):
+                    if ans is not None and ans["type"] == guess_type(qs[i]["question"]):
+                        target[i] = {"id": rows[i]["id"],
+                                     **(format_answer(ans["type"], ans["answer"]) or {"type": "abstain"})}
+                        c[key] += target[i]["type"] != "abstain"
                 if n % 50 == 0:
                     print(f"rewrite {n}/{len(later)} {dict(c)}", flush=True)
+        alt = out.parent / (out.name + "_1vote")
+        alt.mkdir(parents=True, exist_ok=True)
+        (alt / "submission.jsonl").write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in single),
+                                              encoding="utf-8")
     (out / "submission.jsonl").write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows),
                                           encoding="utf-8")
     print("done", dict(c))

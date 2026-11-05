@@ -68,3 +68,11 @@ def test_guard_accepts_the_same_question_said_another_way():
     assert _same_question("So cùng kỳ năm trước, doanh thu tháng 1/2026 tăng/giảm mấy phần trăm?",
                           "doanh thu tháng 1/2026 tăng hay giảm bao nhiêu % so với cùng kỳ năm trước", d, [])
     assert not _same_question("tháng 8/2025 bán ra bn bộ van dây gas", "doanh thu bộ van dây gas tháng 8/2025", d, [])
+
+
+def test_votes_must_agree():
+    from datamate.rewrite import agreed
+    a = {"type": "number", "answer": 5}
+    assert agreed([(a, "r1"), (dict(a), "r2")]) == a
+    assert agreed([(a, "r1"), ({"type": "number", "answer": 6}, "r2")]) is None  # disagreement: abstain
+    assert agreed([(a, "r1"), (None, None)]) is None and agreed([(None, None)]) is None

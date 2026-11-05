@@ -95,3 +95,20 @@ def test_shop_sales_uses_the_readme_profile_without_calling_the_model(tmp_path):
 
     s, probs = shop_sales(biz(), NoLLM(), tmp_path / "p.json", date(2025, 3, 31))
     assert s is not None and probs == [] and '"source": "readme"' in (tmp_path / "p.json").read_text(encoding="utf-8")
+
+
+def test_readme_non_goods_lines_leave_revenue_and_rankings():
+    from datetime import date
+
+    from datamate.readme_profile import non_goods
+    from datamate.sales import Sales
+    readme = ('Mỗi dòng một mặt hàng. Sau các dòng hàng có thể có dòng không phải hàng: "Voucher" (TT âm), '
+              '"Dùng <n> điểm", "Phí ship". Đơn ngồi lạnh có thêm dòng hàng "Phí phục vụ".')
+    rx = non_goods(readme)
+    assert len(rx) == 3  # 'Phí phục vụ' is a goods line ('dòng hàng'): it stays
+    so = pd.DataFrame({"HĐ": ["A", "A", "A", "B"], "Ngày": pd.to_datetime(["2025-03-01"] * 4),
+                       "Tên": ["Sữa", "Dùng 200 điểm", "Phí ship", "Sữa"], "SL": [1, 1, 1, 2], "TT": [100, -20, 15, 200]})
+    prof = {"lines": {"table": "BH", "order_id": "HĐ", "product": "Tên", "qty": "SL", "amount": "TT"},
+            "date": {"table": "BH", "column": "Ngày"}, "non_goods": rx}
+    s = Sales({"BH": so}, prof, date(2025, 3, 31))
+    assert s.revenue(date(2025, 3, 1), date(2025, 3, 31)) == 300 and s.best_sellers(date(2025, 3, 1), date(2025, 3, 31), k=5) == ["Sữa"]
