@@ -121,31 +121,38 @@ def _shop_values(sales: Sales, hits: list[EntityHit]) -> str:
     return "\n".join(parts)
 
 
-def _same_question(q: str, r: str, as_of: date, hits: list[EntityHit]) -> bool:
+def guard_reason(q: str, r: str, as_of: date, hits: list[EntityHit]) -> str | None:
+    """Why the rewrite `r` is not the question `q` (None when it is): the rule that refused it."""
     fq, fr = _text(q), _text(r)
     pq = {p for _, p in question_periods(q, as_of)}
     pr = {p for _, p in question_periods(r, as_of)}
-    if pq != pr or _numbers(fq) != _numbers(fr):
-        return False
+    if pq != pr:
+        return "periods"
+    if _numbers(fq) != _numbers(fr):
+        return "numbers"
     for w in _KEEP:  # a condition word must survive the rewrite, and the rewrite must not add one
         in_q, in_r = re.search(rf"\b{w}\b", fq), re.search(rf"\b{w}\b", fr)
         if in_q and not in_r:
-            return False
+            return f"keep_lost:{w}"
         if in_r and not in_q and w not in ("nhom", "tra bang") and not (w == "ke don" and re.search(r"\bdon bac si\b", fq)) \
                 and not (w in _IMPLIED and re.search(_IMPLIED[w], fq)):
-            return False
+            return f"keep_added:{w}"
     if re.search(r"\btra bang\b", fr) and not re.search(_PAY_WORDS, fq):
-        return False
+        return "pay"
     if re.search(_COUNT_Q, fq) and not re.search(_COUNT_Q, fr):
-        return False  # 'bán được bao nhiêu chai X' asks a quantity, never revenue
+        return "count"  # 'bán được bao nhiêu chai X' asks a quantity, never revenue
     if bool(re.search(_SHARE_Q, fq)) != bool(re.search(_SHARE_Q, fr)):
-        return False  # a share/percent question must stay one (and the other way round)
+        return "share"  # a share/percent question must stay one (and the other way round)
     allowed = set(fq.split()) | {t for h in hits for t in _fold(h.value).split()} | _MORE_VOCAB | _TEMPLATE_WORDS
     allowed -= _PAY_ONLY  # payment words only when the question itself has them (checked via fq above)
     allowed |= set(fq.split())
     if any(t not in allowed and not t.isdigit() for t in fr.split()):  # no invented filter values
-        return False
-    return True
+        return "tokens"
+    return None
+
+
+def _same_question(q: str, r: str, as_of: date, hits: list[EntityHit]) -> bool:
+    return guard_reason(q, r, as_of, hits) is None
 
 
 def rewrite(q: str, llm, sales: Sales, hits: list[EntityHit], seed: int = 0) -> str | None:

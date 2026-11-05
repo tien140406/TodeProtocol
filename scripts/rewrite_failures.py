@@ -25,7 +25,7 @@ from datamate.gate import kind  # noqa: E402
 from datamate.linking import link_entities  # noqa: E402
 from datamate.llm import LLM, candidate_seed  # noqa: E402
 from datamate.qtype import guess_type  # noqa: E402
-from datamate.rewrite import _same_question, _shop_values, _structured_prompt, render  # noqa: E402
+from datamate.rewrite import _shop_values, _structured_prompt, guard_reason, render  # noqa: E402
 from datamate.scorer import score_one  # noqa: E402
 from datamate.unanswerable import unanswerable_flags  # noqa: E402
 
@@ -50,8 +50,10 @@ def classify(q, as_of, sales, llm, hits, seed):
     r = render(no, j.get("o") or {})
     if not r:
         return "render", no, None
-    if not _same_question(q, r, as_of, hits):
-        return "guard", no, None
+    why = guard_reason(q, r, as_of, hits)
+    if why:
+        ans = route(r, as_of, sales)  # what the refused rewrite would have answered (scored on train)
+        return f"guard:{why.split(':')[0]}", no, ans if ans is not None and ans["type"] == guess_type(q) else None
     ans = route(r, as_of, sales)
     if ans is None:
         return "route_none", no, None
@@ -99,8 +101,8 @@ def main() -> None:
     with ThreadPoolExecutor(4) as ex:
         for q, why, no, ans in ex.map(one, todo):
             k = kind(q["question"]) or "-"
-            if why == "answered" and gold:
-                why = "answered_right" if score_one(ans, gold[q["id"]]) > 0 else "answered_wrong"
+            if gold and ans is not None:  # answered, or what a refused rewrite would have answered
+                why += "_right" if score_one(ans, gold[q["id"]]) > 0 else "_wrong"
             reasons[why] += 1
             by_kind[(k, why)] += 1
             if no:
