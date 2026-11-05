@@ -4,3 +4,6 @@ result/
 *.zip
 .venv/
 __pycache__/
+.cache/
+graphify-out/
+fewshot/

@@ -1,0 +1,93 @@
+from datetime import date
+
+from datamate.agent import Context, attempt
+from tests.test_sandbox import shop_pickle  # noqa: F401  (fixture)
+
+BAD = "```python\ndef answer(tables, periods, as_of):\n    return {'type': 'number', 'value': tables['Sai']['Tiền'].sum()}\n```"
+GOOD = "```python\ndef answer(tables, periods, as_of):\n    return {'type': 'number', 'value': tables['SoBanHang']['Tiền'].sum()}\n```"
+
+
+class FakeLLM:
+    def __init__(self, replies):
+        self.replies = list(replies)
+        self.calls = []
+
+    def complete(self, messages, seed, temperature, max_tokens=2048):
+        self.calls.append(messages)
+        return self.replies.pop(0)
+
+
+def ctx(shop_pickle):
+    from datamate.loader import Business
+    import pickle
+    pkl, cal = shop_pickle
+    b = pickle.loads(pkl.read_bytes())
+    return Context(b, pkl, cal, rulebook="RB")
+
+
+def test_repair_after_error(shop_pickle):
+    llm = FakeLLM([BAD, GOOD])
+    c = attempt("tổng tiền", date(2025, 3, 31), ctx(shop_pickle), llm, seed=1, temperature=0.0)
+    assert c.answer == {"type": "number", "answer": 3500}
+    assert c.repairs == 1
+    assert "KeyError" in llm.calls[1][-1]["content"]  # traceback fed back to the model
+
+
+def test_gives_up_after_two_repairs(shop_pickle):
+    llm = FakeLLM([BAD, BAD, BAD])
+    c = attempt("tổng tiền", date(2025, 3, 31), ctx(shop_pickle), llm, seed=1, temperature=0.0)
+    assert c.answer is None and c.repairs == 2 and len(llm.calls) == 3
+
+
+def test_reply_without_code(shop_pickle):
+    llm = FakeLLM(["tôi không biết", "vẫn không biết", GOOD])
+    c = attempt("tổng tiền", date(2025, 3, 31), ctx(shop_pickle), llm, seed=1, temperature=0.0)
+    assert c.answer == {"type": "number", "answer": 3500}
+
+
+def test_timeout_feedback_hints_at_slow_patterns():
+    from datamate.agent import _feedback
+    from datamate.loader import Business
+    msg = _feedback("timeout after 20s", Business("b", "", {}, None, None))
+    assert "df[mask1 & mask2]" in msg
+
+
+def test_contract_shows_filter_idiom():
+    from datamate.prompt import CONTRACT
+    assert "df[mask1 & mask2]" in CONTRACT
+
+
+def test_contract_asks_for_structured_comment_header():
+    from datamate.prompt import CONTRACT
+    for h in ("# PLAN:", "# RULES APPLIED:", "# PERIOD:", "# FILTERS:", "# EXPECTED TYPE:"):
+        assert h in CONTRACT
+    assert "không viết comment" not in CONTRACT  # comments are the model's reasoning (eval_v4)
+
+
+def test_attempt_relabels_to_expected_type(shop_pickle):
+    reply = "```python\ndef answer(tables, periods, as_of):\n    return {'type': 'string', 'value': '2025-03'}\n```"
+    c = attempt("tháng nào bán nhiều nhất", date(2025, 3, 31), ctx(shop_pickle), FakeLLM([reply]), seed=1,
+                temperature=0.0, expected_type="date")
+    assert c.answer == {"type": "date", "answer": "2025-03"}
+
+
+ZERO = "```python\ndef answer(tables, periods, as_of):\n    return {'type': 'number', 'value': 0}\n```"
+
+
+def test_zero_result_gets_one_recheck(shop_pickle):
+    llm = FakeLLM([ZERO, GOOD])
+    c = attempt("tổng tiền hôm qua", date(2025, 3, 31), ctx(shop_pickle), llm, seed=1, temperature=0.0)
+    assert c.answer == {"type": "number", "answer": 3500} and len(llm.calls) == 2
+    assert "= 0" in llm.calls[1][-1]["content"]
+
+
+def test_zero_confirmed_is_kept(shop_pickle):
+    llm = FakeLLM([ZERO, ZERO])
+    c = attempt("mấy đơn huỷ", date(2025, 3, 31), ctx(shop_pickle), llm, seed=1, temperature=0.0)
+    assert c.answer == {"type": "number", "answer": 0} and len(llm.calls) == 2
+
+
+def test_month_question_gets_year_month(shop_pickle):
+    reply = "```python\ndef answer(tables, periods, as_of):\n    return {'type': 'date', 'value': '2025-10-01'}\n```"
+    c = attempt("tháng nào doanh thu cao nhất", date(2025, 3, 31), ctx(shop_pickle), FakeLLM([reply]), seed=1, temperature=0.0)
+    assert c.answer == {"type": "date", "answer": "2025-10"}
