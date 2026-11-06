@@ -895,7 +895,10 @@ def route_more(q: str, s: str, as_of: date, sales: Sales) -> dict | None:
               lambda: _route_months(s, sales),
               lambda: _route_customers(q, s, raw, as_of, sales),
               lambda: _route_thresholds(q, s, raw, as_of, sales), lambda: _route_units(q, s, as_of, sales)):
-        r = f()
+        try:
+            r = f()
+        except LookupError:  # the shop's data cannot answer this one (e.g. debt before the end of its data)
+            return None
         if r is not None:
             return r
     return None
