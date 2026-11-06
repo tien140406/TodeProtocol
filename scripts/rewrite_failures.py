@@ -40,26 +40,26 @@ def classify(q, as_of, sales, llm, hits, seed):
     except json.JSONDecodeError:
         j = None
     if not isinstance(j, dict):
-        return "bad_json", None, None
+        return "bad_json", None, None, None
     try:
         no = int(j.get("mau") or 0)
     except (TypeError, ValueError):
-        return "bad_json", None, None
+        return "bad_json", None, None, None
     if not no:
-        return "no_template", 0, None
+        return "no_template", 0, None, None
     r = render(no, j.get("o") or {})
     if not r:
-        return "render", no, None
+        return "render", no, None, None
     why = guard_reason(q, r, as_of, hits)
     if why:
         ans = route(r, as_of, sales)  # what the refused rewrite would have answered (scored on train)
-        return f"guard:{why.split(':')[0]}", no, ans if ans is not None and ans["type"] == guess_type(q) else None
+        return f"guard:{why.split(':')[0]}", no, ans if ans is not None and ans["type"] == guess_type(q) else None, r
     ans = route(r, as_of, sales)
     if ans is None:
-        return "route_none", no, None
+        return "route_none", no, None, r
     if ans["type"] != guess_type(q):
-        return "type_mismatch", no, None
-    return "answered", no, ans
+        return "type_mismatch", no, None, r
+    return "answered", no, ans, r
 
 
 def main() -> None:
@@ -68,8 +68,10 @@ def main() -> None:
     ap.add_argument("split", type=Path)
     ap.add_argument("--sample", type=int, default=0)
     ap.add_argument("--base-url", default="http://127.0.0.1:8080/v1")
+    ap.add_argument("--questions", type=Path, help="other questions file (noisy train copies); default: split's")
+    ap.add_argument("--show", default="", help="with answers: print the questions whose reason starts with this")
     a = ap.parse_args()
-    qs = [json.loads(x) for x in open(a.split / "questions.jsonl", encoding="utf-8")]
+    qs = [json.loads(x) for x in open(a.questions or a.split / "questions.jsonl", encoding="utf-8")]
     gold_f = a.split / "answers.jsonl"
     gold = {j["id"]: j for j in map(json.loads, open(gold_f, encoding="utf-8"))} if gold_f.exists() else None
     shops, todo = {}, []
@@ -95,15 +97,17 @@ def main() -> None:
             return q, *classify(q["question"], as_of, s.at(as_of), llm, link_entities(q["question"], biz),
                                 candidate_seed(q["id"], 99))
         except Exception as e:
-            return q, f"error:{type(e).__name__}", None, None
+            return q, f"error:{type(e).__name__}", None, None, None
 
     reasons, by_kind, by_tpl = Counter(), Counter(), Counter()
     with ThreadPoolExecutor(4) as ex:
-        for q, why, no, ans in ex.map(one, todo):
+        for q, why, no, ans, r in ex.map(one, todo):
             k = kind(q["question"]) or "-"
             if gold and ans is not None:  # answered, or what a refused rewrite would have answered
                 why += "_right" if score_one(ans, gold[q["id"]]) > 0 else "_wrong"
             reasons[why] += 1
+            if gold and a.show and why.startswith(a.show):  # train only: never print public questions
+                print("SHOW", why, "|", q["question"], "| ->", r, "|", ans and ans["answer"], "| gold", gold[q["id"]]["answer"])
             by_kind[(k, why)] += 1
             if no:
                 by_tpl[(no, why)] += 1

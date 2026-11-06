@@ -78,6 +78,10 @@ def main(split: Path, out: Path, rewrite_url: str | None = None) -> None:
             later.append((len(rows) - 1, q, text))
         if i % 100 == 0:
             print(f"{i}/{len(qs)} {dict(c)}", flush=True)
+    if later:  # the router's file alone first: its score against the full file splits the errors by branch
+        (out.parent / (out.name + "_router")).mkdir(parents=True, exist_ok=True)
+        (out.parent / (out.name + "_router") / "submission.jsonl").write_text(
+            "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
     if later:  # the LLM picks a template for what the router could not read (same guards as datamate.run)
         llm = LLM(rewrite_url, "qwen")
 
@@ -87,7 +91,7 @@ def main(split: Path, out: Path, rewrite_url: str | None = None) -> None:
             as_of = date.fromisoformat(q["as_of_date"])
             try:
                 outs = rewrite_answers(text, as_of, s.at(as_of), llm, link_entities(q["question"], biz),
-                                       candidate_seed(q["id"], 99), votes=2)
+                                       candidate_seed(q["id"], 99), votes=1)
             except Exception:
                 outs = [(None, None)]
             return i, outs

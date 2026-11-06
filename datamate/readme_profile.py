@@ -167,3 +167,21 @@ def non_goods(readme: str) -> list[str]:
             for name in re.findall(r"[\"“]([^\"”]{2,40})[\"”]", sent):
                 out.append(r"\s*" + r".+?".join(map(re.escape, re.split(r"<[^>]+>", name.strip()))) + r"\s*")
     return out
+
+
+def unit_factors(readme: str) -> list[list]:
+    """[product, big unit, factor] for every '1 <big> = <n> <base>' the README writes about named products.
+
+    Two shapes: a list ('  - Coca Cola 330ml: 1 lốc = 6 lon') and a sentence naming the products
+    ('Ống PVC D32 cây 4m, Ống PVC D50 cây 4m bán theo bó, 1 bó = 10 cây').
+    """
+    out = []
+    for line in (readme or "").splitlines():
+        m = re.match(r"^\s*-\s*([^*:][^:]*?):\s*1\s+(.+?)\s*=\s*([\d.,]+)\s*\S+\s*$", line)
+        if m:
+            out.append([m[1].strip(), m[2].strip(), float(m[3].replace(",", "."))])
+            continue
+        m = re.search(r":\s*([^:]+?)\s+bán theo (\S+?),\s*1\s+\2\s*=\s*([\d.,]+)\s*\S+", line)
+        if m:
+            out += [[p.strip(), m[2], float(m[3].replace(",", "."))] for p in m[1].split(",") if p.strip()]
+    return out

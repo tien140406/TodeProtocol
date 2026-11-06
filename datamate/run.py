@@ -94,6 +94,13 @@ def solve(q: dict, ctx: Context, llm, n: int, bank: list[dict], calibrator=None,
             final = format_answer(ans["type"], ans["answer"]) or {"type": "abstain"}
             return final, {"id": q["id"], "final": final, "route": "rewrite", "rewritten": rewritten,
                            "seconds": round(time.time() - t0, 2)}
+    return code_path(q, as_of, ctx, llm, n, msgs, flags, hits, calibrator, AGREE_MIN, rewritten, t0)
+
+
+def code_path(q: dict, as_of: date, ctx: Context, llm, n: int, msgs, flags, hits, calibrator=None,
+              agree_min: float = AGREE_MIN, rewritten: str | None = None, t0: float | None = None) -> tuple[dict, dict]:
+    """The LLM writes code against the tables: n candidates, answered only when enough of them agree."""
+    t0 = time.time() if t0 is None else t0
     if not flags and not llm_may_answer(q["question"]):  # kinds the code path gets wrong more often than right
         final = {"type": "abstain"}
         return final, {"id": q["id"], "final": final, "route": "gated", "kind": kind(q["question"]),
@@ -110,7 +117,7 @@ def solve(q: dict, ctx: Context, llm, n: int, bank: list[dict], calibrator=None,
     clusters = cluster([c.answer for c in cands])
     feats = features(clusters, len(cands), [c.repairs for c in cands], hits[0].score if hits else 0.0, flags)
     p = calibrator.predict(feats) if calibrator else None
-    final = decide(clusters, flags, p, calibrator.tau if calibrator else 0.0, feats["agree"], AGREE_MIN if len(cands) >= 3 else 0.0)
+    final = decide(clusters, flags, p, calibrator.tau if calibrator else 0.0, feats["agree"], agree_min if len(cands) >= 3 else 0.0)
     log = {"id": q["id"], "final": final, "seconds": round(time.time() - t0, 2), "flags": flags, "p": p,
            "prompt_hash": hashlib.sha1(json.dumps(msgs, ensure_ascii=False).encode()).hexdigest()[:16],
            "features": feats, "clusters": [{"answer": c.answer, "members": c.members} for c in clusters],

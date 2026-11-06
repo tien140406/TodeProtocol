@@ -286,12 +286,12 @@ class Sales:
             return df["qty"]
         if lp.get("base_qty"):
             return pd.to_numeric(L[lp["base_qty"]], errors="coerce").fillna(df["qty"])
-        u = self.p.get("units")
-        if not u or not lp.get("unit"):
+        u, extra = self.p.get("units"), self.p.get("readme_units") or []
+        if not (u or extra) or not lp.get("unit"):
             return df["qty"]
-        t = self._tables[u["table"]]
-        factor = {}
-        for a, b, f in zip(t[u["product"]], t[u["unit"]], t[u["factor"]]):
+        factor = {(norm_key(a), norm_key(b)): f for a, b, f in extra}  # README conversions; the table wins below
+        t = self._tables[u["table"]] if u else None
+        for a, b, f in (zip(t[u["product"]], t[u["unit"]], t[u["factor"]]) if u else []):
             m = re.fullmatch(r"\s*([\d.,]+)\s*(.+?)\s*=\s*([\d.,]+)\s*(.+?)\s*", str(f))
             if m:  # base unit in the unit column, '1 thùng = 6 bịch' in the factor column
                 factor[(norm_key(a), norm_key(m[2]))] = parse_number(m[3]) / (parse_number(m[1]) or 1)

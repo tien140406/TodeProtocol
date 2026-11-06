@@ -67,7 +67,7 @@ _ABBR = [(re.compile(p), r) for p, r in [
     (r"\bj\b", "gì"), (r"\br\b", "rồi"), (r"\b(ko|k|hok|hông|khum)\b(?! ?\d)", "không"),
     (r"\bth\b(?= (truoc|trước|nay|này|sau|roi|rồi|\d))", "tháng"),
     (r"\bnhìu\b", "nhiều"), (r"\bnhiu\b", "nhiêu"), (r"\b(hnay|bữa nay|bua nay)\b", "hôm nay"),
-    (r"\b(hqua|bữa qua|bua qua)\b", "hôm qua"), (r"\bntn\b", "như thế nào"),
+    (r"\b(hqua|bữa qua|bua qua|hôm wa|hom wa|bữa wa|bua wa)\b", "hôm qua"), (r"\bntn\b", "như thế nào"),
     (r"\btm\b", "tiền mặt"), (r"\bck\b", "chuyển khoản"),
     (r"\btotal\b", "tổng"), (r"\brevenue\b", "doanh thu"), (r"\b(bill|bills)\b", "đơn"),
     (r"\bbest seller\b", "bán chạy nhất"),
