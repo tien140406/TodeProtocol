@@ -84,7 +84,9 @@ def main() -> None:
                     with open(a.log, "a", encoding="utf-8") as f:
                         f.write(json.dumps({"id": q["id"], "kind": kind(q["question"]), "gated": not llm_may_answer(q["question"]),
                                             "final": final, "agree": (log.get("features") or {}).get("agree"),
-                                            "n": len(log.get("candidates") or [])}, ensure_ascii=False, default=str) + "\n")
+                                            "n": len(log.get("candidates") or []),
+                                            "answers": [c["answer"] for c in log.get("candidates") or []]},
+                                           ensure_ascii=False, default=str) + "\n")
             return q, final, log.get("route", "code")
         except Exception as e:
             return q, {"type": "abstain"}, f"error:{type(e).__name__}"
