@@ -116,7 +116,9 @@ def code_path(q: dict, as_of: date, ctx: Context, llm, n: int, msgs, flags, hits
     first = cluster([c.answer for c in cands])
     if n > len(cands) and not (len(first) == 1 and first[0].size == len(cands)):
         cands += [run(i) for i in range(len(cands), n)]
-    if think:  # reasoning samples always run and vote like the others (seeds after the plain ones)
+    plain = cluster([c.answer for c in cands])
+    if think and not (len(plain) == 1 and plain[0].size == len(cands)):
+        # reasoning samples only for a split vote (a unanimous one cannot gain from them); they vote like the others
         cands += [attempt(q["question"], as_of, ctx, llm, candidate_seed(q["id"], n + j), THINK_TEMPERATURE, msgs, think=True)
                   for j in range(think)]
     clusters = cluster([c.answer for c in cands])
