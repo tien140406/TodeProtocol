@@ -71,7 +71,8 @@ def solve(q: dict, ctx: Context, llm, n: int, bank: list[dict], calibrator=None,
           exclude_own_shop: bool = False) -> tuple[dict, dict]:
     t0 = time.time()
     as_of = date.fromisoformat(q["as_of_date"])
-    shots = select_fewshots(q["question"], bank, exclude_business=q["business_id"] if exclude_own_shop else None)
+    shots = select_fewshots(q["question"], bank, exclude_business=q["business_id"] if exclude_own_shop else None,
+                            library=ctx.sales is not None)
     ctx = dataclasses.replace(ctx, fewshots=shots)
     msgs, flags, hits = prepare(q["question"], as_of, ctx)
     direct = route(q["question"], as_of, ctx.sales.at(as_of)) if ctx.sales is not None and not flags else None
@@ -101,7 +102,7 @@ def code_path(q: dict, as_of: date, ctx: Context, llm, n: int, msgs, flags, hits
               agree_min: float = AGREE_MIN, rewritten: str | None = None, t0: float | None = None) -> tuple[dict, dict]:
     """The LLM writes code against the tables: n candidates, answered only when enough of them agree."""
     t0 = time.time() if t0 is None else t0
-    if not flags and not llm_may_answer(q["question"]):  # kinds the code path gets wrong more often than right
+    if not flags and not llm_may_answer(q["question"], ctx.sales):  # kinds the code path gets wrong, unless a helper exists
         final = {"type": "abstain"}
         return final, {"id": q["id"], "final": final, "route": "gated", "kind": kind(q["question"]),
                        "rewritten": rewritten, "seconds": round(time.time() - t0, 2)}
