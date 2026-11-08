@@ -8,6 +8,7 @@ usage: uv run python scripts/probe_codepath.py data/public_test result/public_v1
 """
 import argparse
 import dataclasses
+import threading
 import json
 import sys
 from collections import Counter
@@ -23,6 +24,7 @@ from datamate.direct import route  # noqa: E402
 from datamate.fewshot import load_bank, select_fewshots  # noqa: E402
 from datamate.llm import LLM  # noqa: E402
 from datamate.loader import cache_path  # noqa: E402
+from datamate.gate import kind, llm_may_answer  # noqa: E402
 from datamate.run import code_path  # noqa: E402
 from datamate.scorer import score_one  # noqa: E402
 
@@ -37,6 +39,8 @@ def main() -> None:
     ap.add_argument("--n", type=int, default=3)
     ap.add_argument("--agree", type=float, default=1.0)
     ap.add_argument("--base-url", default="http://127.0.0.1:8080/v1")
+    ap.add_argument("--no-gate", action="store_true", help="also run the kinds the gate skips (to measure them)")
+    ap.add_argument("--log", help="jsonl with each question's kind, vote share and answer")
     ap.add_argument("--workers", type=int, default=4, help="concurrent LLM requests (llama.cpp: 4, vLLM: 32-64)")
     ap.add_argument("--limit", type=int, default=0, help="only the first N questions (same order as a previous run)")
     a = ap.parse_args()
@@ -62,6 +66,7 @@ def main() -> None:
             todo.append(q)
     todo = todo[:a.limit] if a.limit else todo
     llm = LLM(a.base_url, "qwen")
+    lock = threading.Lock()
 
     def one(q):
         ctx, as_of = shops[q["business_id"]], date.fromisoformat(q["as_of_date"])
@@ -71,7 +76,13 @@ def main() -> None:
             msgs, flags, hits = prepare(q["question"], as_of, ctx)
             if flags:
                 return q, {"type": "abstain"}, "flagged"
-            final, log = code_path(q, as_of, ctx, llm, a.n, msgs, flags, hits, agree_min=a.agree)
+            final, log = code_path(q, as_of, ctx, llm, a.n, msgs, flags, hits, agree_min=a.agree, gate=not a.no_gate)
+            if a.log:  # per question: kind, would-be gated, vote share and winning answer, to set thresholds offline
+                with lock:
+                    with open(a.log, "a", encoding="utf-8") as f:
+                        f.write(json.dumps({"id": q["id"], "kind": kind(q["question"]), "gated": not llm_may_answer(q["question"]),
+                                            "final": final, "agree": (log.get("features") or {}).get("agree"),
+                                            "n": len(log.get("candidates") or [])}, ensure_ascii=False, default=str) + "\n")
             return q, final, log.get("route", "code")
         except Exception as e:
             return q, {"type": "abstain"}, f"error:{type(e).__name__}"

@@ -98,10 +98,11 @@ def solve(q: dict, ctx: Context, llm, n: int, bank: list[dict], calibrator=None,
 
 
 def code_path(q: dict, as_of: date, ctx: Context, llm, n: int, msgs, flags, hits, calibrator=None,
-              agree_min: float = AGREE_MIN, rewritten: str | None = None, t0: float | None = None) -> tuple[dict, dict]:
+              agree_min: float = AGREE_MIN, rewritten: str | None = None, t0: float | None = None,
+              gate: bool = True) -> tuple[dict, dict]:
     """The LLM writes code against the tables: n candidates, answered only when enough of them agree."""
     t0 = time.time() if t0 is None else t0
-    if not flags and not llm_may_answer(q["question"]):  # kinds the code path gets wrong more often than right
+    if gate and not flags and not llm_may_answer(q["question"]):  # kinds the code path gets wrong more often than right
         final = {"type": "abstain"}
         return final, {"id": q["id"], "final": final, "route": "gated", "kind": kind(q["question"]),
                        "rewritten": rewritten, "seconds": round(time.time() - t0, 2)}
