@@ -11,7 +11,7 @@ import dataclasses
 import json
 import sys
 from collections import Counter
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import date
 from pathlib import Path
 
@@ -77,8 +77,15 @@ def main() -> None:
             return q, {"type": "abstain"}, f"error:{type(e).__name__}"
 
     c = Counter()
-    with ThreadPoolExecutor(a.workers) as ex:
-        for n, (q, final, how) in enumerate(ex.map(one, todo), 1):
+    def save():
+        if rows is not None and a.out != "-":
+            Path(a.out).mkdir(parents=True, exist_ok=True)
+            (Path(a.out) / "submission.jsonl").write_text(
+                "".join(json.dumps(base[r["id"]], ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
+
+    with ThreadPoolExecutor(a.workers) as ex:  # counted as questions finish, so one slow question hides nothing
+        for n, fut in enumerate(as_completed([ex.submit(one, q) for q in todo]), 1):
+            q, final, how = fut.result()
             answered = final.get("type") not in ("abstain", None)
             c[how if not answered else "answered"] += 1
             if answered and gold:
@@ -87,6 +94,7 @@ def main() -> None:
                 base[q["id"]] = {"id": q["id"], **final}
             if n % 25 == 0:
                 print(f"{n}/{len(todo)} {dict(c)}", flush=True)
+                save()  # a partial probe file survives an interrupted run
     print(f"{len(todo)} questions through the code path: {dict(c)}")
     if gold and c["answered"]:
         print(f"precision {c['right'] / c['answered']:.1%} on {c['answered']} answered")
