@@ -80,10 +80,15 @@ def _period(pos: int = 0):
 
 class Sales:
     def __init__(self, tables: dict[str, pd.DataFrame], profile: dict, as_of: date):
-        self.p, self.as_of = profile, as_of
-        self._shared = {}  # lazily built helpers (debt) shared with the as_of views from at()
         lp = profile["lines"]
         L = tables[lp["table"]]
+        code = lp.get("product_code")
+        if code and lp.get("product") and code in L.columns and L[code].notna().sum() >= 20                 and L[code].nunique() > 0.9 * L[code].notna().sum():
+            # a serial (IMEI) rather than an item code: items are told apart by their name
+            profile = {**profile, "lines": {**lp, "product_code": None}}
+            lp = profile["lines"]
+        self.p, self.as_of = profile, as_of
+        self._shared = {}  # lazily built helpers (debt) shared with the as_of views from at()
         if lp.get("order_id"):  # §8: identical lines of one order count once; without orders every row is a sale
             oid = lp["order_id"]
             if L[oid].isna().any() and not lp.get("product"):  # order table: id-less rows are totals ('Cộng ngày')
@@ -111,6 +116,10 @@ class Sales:
             names = self._names_for_codes(df["product"], tables, lp["table"])
             if names is not None:  # lines only carry product codes: show names, keep codes (§9 ties, aliases)
                 df["product"] = df["code"].map(names).fillna(df["code"])
+            full = self._full_names(df["product"], tables, lp["table"])
+            if full is not None:  # lines carry the shop's shorthand ('IP16PM 256 đen'): full names, shorthand as code
+                df["code"] = df["product"]
+                df["product"] = df["product"].map(lambda v: full.get(norm_key(v), v) if pd.notna(v) else v)
         if self.has_lines:  # one item, one name: 'GOFEN 400 HỘP...' and 'Gofen 400 hộp...' become the commonest spelling
             key = (df["code"] if lp.get("product_code") else df["product"]).map(_loose)
             canon = df.assign(_k=key).dropna(subset=["product"]).groupby("_k")["product"].agg(lambda x: x.mode().iloc[0])
@@ -131,6 +140,8 @@ class Sales:
                 continue
             found = self._order_column(names)  # not in the profile: an order-level column named for it
             df[role] = self._order_field(*found) if found else None
+        if df["staff"].notna().any():  # 'A.Đức', 'a Đức', 'Đức' are one person (the roster's 'Lương Chi Đức')
+            df["staff"] = self._canonical_staff(df["staff"])
         walk = {norm_key(w) for w in (profile.get("customer") or {}).get("walk_in") or [] if w}
         names = df["customer"].dropna().unique()
         df["walk_in"] = df["customer"].map({x: not str(x).strip() or norm_key(x) in walk for x in names}).astype(object).fillna(True).astype(bool)
@@ -194,6 +205,18 @@ class Sales:
         return cache["stock"]
 
     @property
+    def repair(self):
+        """Rulebook §6 repair-book helper (datamate.repair.Repair), or None when the shop keeps no repair book."""
+        cache = self.__dict__.setdefault("_shared", {})
+        if "repair" not in cache:
+            from datamate.repair import Repair
+            try:
+                cache["repair"] = Repair(self)
+            except (ValueError, KeyError, TypeError):
+                cache["repair"] = None
+        return cache["repair"]
+
+    @property
     def lots(self):
         """Rulebook §5 lots / expiry helper (datamate.lots.Lots), or None when the shop keeps no lot records."""
         cache = self.__dict__.setdefault("_shared", {})
@@ -252,6 +275,21 @@ class Sales:
                 return dict(zip(t[key].astype(str).str.strip(), t[nm]))
         return None
 
+    @staticmethod
+    def _full_names(products: pd.Series, tables: dict, own: str) -> dict | None:
+        """{shorthand (folded): full name} from a shorthand table ('Ghi tắt' -> 'Tên hàng') covering most line items."""
+        vals = set(products.dropna().astype(str).map(norm_key))
+        for name, t in tables.items():
+            if name == own:
+                continue
+            short = next((c for c in t.columns if re.search(r"ghi tat|viet tat|ten tat|ky hieu", norm_key(c))), None)
+            full = next((c for c in t.columns if c != short and re.search(r"ten|ten hang|ten day du", norm_key(c))), None)
+            if short and full:
+                m = {norm_key(a): str(b).strip() for a, b in zip(t[short], t[full]) if pd.notna(a) and pd.notna(b)}
+                if vals and len(vals & set(m)) >= 0.5 * len(vals):
+                    return m
+        return None
+
     def _order_column(self, name_rx: str) -> tuple[str, str] | None:
         """(table, column) on the lines or orders table whose name matches, with few distinct values."""
         tables = [self._lines_table] + ([self.p["orders"]["table"]] if self.p.get("orders") else [])
@@ -291,6 +329,30 @@ class Sales:
                 t = t[pd.to_numeric(t[ret["qty"]], errors="coerce").fillna(0) > 0]
             bad |= set(t[ret["order_id"]].astype(str).str.strip())
         return bad
+
+    _HONORIFIC = re.compile(r"^(?:a|anh|chi|c|em|e|co|chu|bac|ong|ba|thay)\s*[.\s]\s*", re.I)
+
+    def _canonical_staff(self, staff: pd.Series) -> pd.Series:
+        """Staff written with and without an honorific are one person: the roster's full name when one roster name
+        ends with it, else the commonest spelling. Codes ('NV01') are left alone."""
+        key = staff.map(lambda v: norm_key(self._HONORIFIC.sub("", norm_key(v))) if pd.notna(v) else None)
+        roster = {}
+        for name, t in self._tables.items():
+            if name == self._lines_table:
+                continue
+            col = next((c for c in t.columns if re.fullmatch(r"(ho ten|ho va ten|ten|ten nhan vien|ten tho|nhan vien)",
+                                                               norm_key(c))), None)
+            if col:
+                for full in t[col].dropna().astype(str):
+                    roster.setdefault(norm_key(full).split()[-1], []).append(full.strip())
+        names = {}
+        for k in key.dropna().unique():
+            full = roster.get(k.split()[-1]) if k else None
+            if full and len(full) == 1 and len(k.split()) == 1:
+                names[k] = full[0]
+            else:
+                names[k] = staff[key == k].mode().iloc[0]
+        return key.map(names).where(staff.notna())
 
     def _base_qty(self, L: pd.DataFrame) -> pd.Series:
         lp, df = self.p["lines"], self.df

@@ -933,9 +933,62 @@ def _route_lots(q: str, s: str, as_of: date, sales: Sales) -> dict | None:
     return None
 
 
+def _route_repair(q: str, s: str, as_of: date, sales: Sales) -> dict | None:
+    """Rulebook §6 'Sửa xe': visits / tickets (warranty included), visits doing a job (warranty excluded), vehicles by
+    plate, busiest and hardest-working mechanic, warranty rate, average per paid ticket, regular vehicles, commission."""
+    rep = sales.repair
+    if rep is None:
+        return None
+    from datamate.repair import Repair, asked_job
+    per = _one_period(q, s, as_of)
+    if per is None:
+        return None
+    t = rep.tickets(*per, as_of)
+    staff = sorted({x for x in sales.df["staff"].dropna().unique()}, key=len, reverse=True)
+    who = next((x for x in staff if re.search(rf"\b{re.escape(_fold(x).split()[-1])}\b", s)), None)
+    if who and re.search(r"\btho\b", s):
+        t = t[t["staff"] == who]
+    paid = t[~t["warranty"]]
+    if re.search(r"\bhoa hong\b", s) and who:
+        pct = None
+        for name, tb in sales._tables.items():
+            col = next((c for c in tb.columns if re.search(r"hoa hong", _colfold(c))), None)
+            nm = next((c for c in tb.columns if re.fullmatch(r"ho ten|ten|ten tho|nhan vien", _colfold(c))), None)
+            if col and nm:
+                row = tb[tb[nm].astype(str).str.strip() == who]
+                pct = pd.to_numeric(row[col], errors="coerce").iloc[0] if len(row) else None
+        return {"type": "number", "answer": _money_int(float(t["amount"].sum()) * pct / 100)} if pct is not None else None
+    if re.search(r"\b(ty|ti) le bao hanh\b", s):
+        return {"type": "percent", "answer": _half_up(100 * t["warranty"].sum() / len(paid), 2)} if len(paid) else None
+    if re.search(r"\btrung binh\b", s) and re.search(r"\b(phieu|luot)\b", s):
+        return {"type": "number", "answer": _money_int(float(paid["amount"].sum()) / len(paid))} if len(paid) else None
+    if re.search(r"\btho nao\b", s):
+        if re.search(r"\bcham chi\b|nhieu ngay", s):  # §3: most working days, warranty tickets included
+            v = t.groupby("staff")["day"].nunique()
+        elif re.search(r"\bnhieu (luot|phieu|xe)\b|\blam nhieu nhat\b", s):
+            v = t.groupby("staff").size()
+        else:
+            return None
+        return {"type": "string", "answer": _ranked(v, 1)[0]} if len(v) else None
+    if re.search(r"\bkhach quen\b|\b(toi|den) (tu )?(2|hai) lan\b|\btoi nhieu lan\b", s):
+        n = paid.groupby("plate").size()
+        reg = sorted(n[n >= 2].index)
+        if re.search(r"\b(xe|bien so) nao\b", s):
+            return {"type": "list", "answer": reg} if reg else None
+        return {"type": "number", "answer": len(reg)} if re.search(r"\b(bao nhieu|may|so)\b", s) else None
+    if re.search(r"\b(bao nhieu|may|so) (chiec xe|xe khac nhau|bien so)\b", s):
+        return {"type": "number", "answer": int(t["plate"].nunique())}
+    job = asked_job(s)
+    if re.search(r"\b(bao nhieu|may|so) (luot|phieu|lan|xe)\b", s):
+        if job:
+            return {"type": "number", "answer": int(len(Repair.doing(t, job)))}
+        return {"type": "number", "answer": int(len(t))}
+    return None
+
+
 def route_more(q: str, s: str, as_of: date, sales: Sales) -> dict | None:
     raw = _raw(q)
-    for f in (lambda: _route_lots(q, s, as_of, sales),
+    for f in (lambda: _route_repair(q, s, as_of, sales), lambda: _route_lots(q, s, as_of, sales),
               lambda: _route_debt(q, s, as_of, sales), lambda: _route_imports(q, s, as_of, sales),
               lambda: _route_staff(q, s, as_of, sales), lambda: _route_deliveries(q, s, as_of, sales),
               lambda: _route_unsold(q, s, as_of, sales), lambda: _route_profit(q, s, as_of, sales),
