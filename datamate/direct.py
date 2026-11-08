@@ -77,6 +77,9 @@ def _periods(q: str, s: str, as_of: date) -> list[tuple[str, tuple]]:
 def route(q: str, as_of: date, sales: Sales) -> dict | None:
     """{'type', 'answer'} for a question the library answers exactly, or None (the LLM path takes it)."""
     s = _text(q)
+    r = _route_phone(q, s, as_of, sales) if sales.phone is not None else None  # §6 phones before generic filters
+    if r is not None:
+        return r
     r = _route_plain(q, s, as_of, sales) if _understood(s) else route_filtered(q, s, as_of, sales)
     return r if r is not None else route_more(q, s, as_of, sales)
 
@@ -983,6 +986,137 @@ def _route_repair(q: str, s: str, as_of: date, sales: Sales) -> dict | None:
         if job:
             return {"type": "number", "answer": int(len(Repair.doing(t, job)))}
         return {"type": "number", "answer": int(len(t))}
+    return None
+
+
+
+_TRADE = re.compile(r"(?<!doanh )\bthu (lai )?may cu\b|\bthu (vao |ve )?(bao nhieu|bn|may) (may|chiec) cu\b|\bmay thu (cu|lai)\b|\btro gia\b|\bthu cu doi moi\b")
+
+
+def _route_phone(q: str, s: str, as_of: date, sales: Sales) -> dict | None:
+    """Rulebook §6 'Cửa hàng điện thoại': trade-ins, amount customers had to pay, installments (overdue, paid in),
+    warranty visits and rate, phones sold, revenue / ranking by model line ('…GB' cut off), brand and kind."""
+    ph = sales.phone
+    if ph is None:
+        return None
+    from datamate.phone import model_line
+    raw = q.lower()
+    if re.search(r"\bqua han\b", s) and re.search(r"\bgop\b", s) and ph.plan is not None:
+        ps = list(dict.fromkeys(p for _, p in _periods(q, s, as_of)))
+        if any(p[0] is not None for p in ps) or len(ps) > 1:
+            return None
+        ov = ph.overdue(ps[0][1] if ps else as_of)
+        if re.search(r"\b(bao nhieu|may|so) (don|hop dong|khoan)\b", s):
+            return {"type": "number", "answer": int(len(ov))}
+        if re.search(r"\b(bao nhieu|may|so) (khach|nguoi)\b", s):
+            cust = sales.df.drop_duplicates("order").set_index("order")["customer_id"]
+            return {"type": "number", "answer": int(cust.reindex(ov.index).nunique())}
+        if re.search(r"\b(tien|bao nhieu)\b", s):
+            return {"type": "number", "answer": _money_int(float(ov.sum()))}
+        return None
+    per = _one_period(q, s, as_of)
+    if per is None:
+        return None
+    a, b = per
+    b = min(b, as_of)
+    if _TRADE.search(s):
+        orders = ph.valid_orders(a, b).astype(str)
+        if ph.trade is None:
+            return None
+        tr = ph.trade.reindex(orders).fillna(0)
+        if re.search(r"\b(may|dong may) nao\b", s) and ph.trade_models is not None:
+            m = ph.trade_models[ph.trade_models["order"].isin(set(orders))]["model"].dropna()
+            v = (m.map(model_line) if re.search(r"\bdong may\b", s) else m).value_counts()
+            return {"type": "string", "answer": _ranked(v, 1)[0]} if len(v) else None
+        if re.search(r"\b(bao nhieu|bn|may|so) (may|chiec|lan|luot|don)\b|\bthu (vao |ve )?(bao nhieu|bn|may) (may|chiec)\b", s) \
+                and not re.search(r"\btien\b", s):
+            if ph.trade_models is not None:
+                return {"type": "number", "answer": int(ph.trade_models["order"].isin(set(orders)).sum())}
+            return {"type": "number", "answer": int((tr > 0).sum())}
+        if re.search(r"\b(tien|bao nhieu|tong)\b", s):
+            return {"type": "number", "answer": _money_int(float(tr.sum()))}
+        return None
+    if re.search(r"\bkhach (phai|can) tra\b", s) and ph.pay is not None and not re.search(r"\b(no|gop|tra lai)\b", s):
+        orders = ph.valid_orders(a, b)
+        return {"type": "number", "answer": _money_int(float(ph.pay.reindex(orders).fillna(0).sum()))}
+    if re.search(r"\bbao hanh\b", s) and ph.warranty is not None:
+        w = ph.warranty[(ph.warranty["day"] <= b) & ((ph.warranty["day"] >= a) if a else True)]
+        if re.search(r"\b(ty|ti) le\b", s):
+            sold = float(ph.phones(a, b)["qty"].sum())
+            return {"type": "percent", "answer": _half_up(100 * len(w) / sold, 2)} if sold else None
+        if re.search(r"\b(dong may|may) nao\b", s) and re.search(r"\bnhieu (nhat|lan nhat|luot nhat)\b", s):
+            v = w["model"].dropna().value_counts()
+            return {"type": "string", "answer": _ranked(v, 1)[0]} if len(v) else None
+        if re.search(r"\b(bao nhieu|may|so) (luot|lan)\b", s):
+            return {"type": "number", "answer": int(len(w))}
+        if re.search(r"\b(bao nhieu|may|so) (may|chiec)\b", s):
+            return {"type": "number", "answer": int(w["imei"].nunique())}
+        return None
+    if re.search(r"\bbao hanh\b", s) and ph.warranty is None or re.search(r"\b(tra gop|gop)\b", s) and ph.plan is None:
+        return None  # the shop keeps no such book: not the sales lines' business
+    if re.search(r"\b(tra gop|tien gop|da gop|gop duoc)\b", s):
+        plan = ph.plan[~ph.plan.index.isin(ph._cancelled())]
+        if re.search(r"\b(bao nhieu|may|so) don\b", s) and not re.search(r"\btien\b", s):
+            ok = set(ph.valid_orders(a, b).astype(str))
+            return {"type": "number", "answer": int(plan.index.isin(ok).sum())}
+        if re.search(r"\b(tien gop|da gop|gop duoc|thu (duoc )?(bao nhieu )?(tien )?gop)\b", s):
+            p = ph.paid[(ph.paid["day"] <= b) & ((ph.paid["day"] >= a) if a else True)]
+            p = p[p["order"].isin(plan.index)].merge(plan[["buy"]], left_on="order", right_index=True)
+            return {"type": "number", "answer": _money_int(float(p.loc[p["day"] > p["buy"], "amount"].sum()))}
+        return None
+    v = ph.phones(a, b)
+    lines = sorted({_fold(x): x for x in ph.phones(None, as_of)["line"].dropna()}.items(), key=lambda kv: -len(kv[0]))
+    brands = {_fold(x): x for x in ph.phones(None, as_of)["brand"].dropna()} | {"apple": "Apple"}
+    ln = next((x for k, x in lines if re.search(rf"\b{re.escape(k)}\b(?! (pro|plus|max|ultra|mini|[a-z]?\d))", s)), None)
+    br = next((x for k, x in brands.items() if re.search(rf"\b{re.escape(k)}\b", s)), None) if ln is None else None
+    kind = ("used" if re.search(r"\bmay cu\b", s) else "new" if re.search(r"\bmay moi\b", s)
+            else "accessory" if re.search(r"\bphu kien\b", s) else None)
+    if kind == "accessory":
+        allv = sales.valid(a, b)
+        v = allv[ph.kind.reindex(allv.index).eq("accessory").to_numpy()]
+    elif kind:
+        v = v[v["kind"] == kind]
+    if ln:
+        v = v[v["line"] == ln]
+    elif br:
+        v = v[v["brand"] == br]
+    asks_brand = "hãng" in raw or re.search(r"\bthuong hieu\b", s)
+    if re.search(r"\b(dong may|dong dien thoai)\b", s) or asks_brand:
+        if ln or br:
+            return _phone_measure(s, v, sales, a, b)
+        if not re.search(r"\b(nao|top \d+)\b", s) or kind == "accessory":
+            return None
+        key = "brand" if asks_brand and not re.search(r"\bdong may\b", s) else "line"
+        by_money = re.search(r"\b(doanh thu|tien|doanh so)\b", s)
+        if not (by_money or _BEST.search(s) or re.search(r"\bnhieu (may|nhat)\b", s)):
+            return None
+        vals = v.groupby(key)["amount" if by_money else "qty"].sum()
+        k, many = _top_k(s)
+        top = _ranked(vals[vals > 0], k)
+        if len(top) < k:
+            return None
+        return {"type": "list", "answer": top} if many else {"type": "string", "answer": top[0]}
+    if ln or br or kind:
+        return _phone_measure(s, v, sales, a, b)
+    if re.search(r"\b(bao nhieu|may|so) (may|chiec|dien thoai|chiec dien thoai|may dien thoai)\b", s) and \
+            re.search(r"\bban\b", s) and not re.search(r"\b(tien|doanh thu)\b", s):
+        return {"type": "number", "answer": int(v["qty"].sum())}
+    return None
+
+
+def _phone_measure(s: str, v: pd.DataFrame, sales: Sales, a, b) -> dict | None:
+    """Revenue, share of shop revenue or phones sold of the lines kept (a model line, a brand, a kind)."""
+    if re.search(r"\b(nao|top \d+|trung binh|tb|moi)\b", s):
+        return None
+    if _PCT.search(s) or _SHARE.search(s):
+        if not _REVENUE.search(s):
+            return None
+        tot = sales.revenue(a, b)
+        return {"type": "percent", "answer": _half_up(100 * float(v["amount"].sum()) / tot, 2)} if tot else None
+    if _REVENUE.search(s):
+        return {"type": "number", "answer": _money_int(float(v["amount"].sum()))}
+    if re.search(r"\b(bao nhieu|may|so) (may|chiec|cai|san pham)\b", s) and re.search(r"\bban\b", s):
+        return {"type": "number", "answer": int(v["qty"].sum())}
     return None
 
 

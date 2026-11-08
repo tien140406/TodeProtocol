@@ -142,6 +142,15 @@ class Sales:
             df[role] = self._order_field(*found) if found else None
         if df["staff"].notna().any():  # 'A.Đức', 'a Đức', 'Đức' are one person (the roster's 'Lương Chi Đức')
             df["staff"] = self._canonical_staff(df["staff"])
+        if not profile.get("customer"):  # profile left the buyer out: a lines-table column called 'Khách' (names, phones)
+            kc = next((c for c in L.columns if re.fullmatch(r"khach|khach hang|ten khach|ten khach hang", norm_key(c))
+                       and _is_text(L[c])), None)
+            if kc:
+                from datamate.readme_profile import WALK_IN
+                vals = L[kc].dropna().astype(str).unique()
+                profile = self.p = {**profile, "customer": {"table": lp["table"], "name": kc,
+                                    "walk_in": [v for v in vals if re.match(WALK_IN, norm_key(v))]}}
+                df["customer"] = self._order_field(lp["table"], kc)
         walk = {norm_key(w) for w in (profile.get("customer") or {}).get("walk_in") or [] if w}
         names = df["customer"].dropna().unique()
         df["walk_in"] = df["customer"].map({x: not str(x).strip() or norm_key(x) in walk for x in names}).astype(object).fillna(True).astype(bool)
@@ -178,7 +187,25 @@ class Sales:
                 cache["debt"] = Debt(self)
             except (ValueError, KeyError):
                 cache["debt"] = None
+            if cache["debt"] is None and self.phone is not None:  # §6 phones: the debt book plus the installment book
+                from datamate.debt import BookDebt
+                try:
+                    cache["debt"] = BookDebt(self, *self.phone.credit_books())
+                except (ValueError, KeyError, TypeError):
+                    pass
         return cache["debt"]
+
+    @property
+    def phone(self):
+        """Rulebook §6 phone-shop helper (datamate.phone.Phone), or None when the lines carry no IMEI."""
+        cache = self.__dict__.setdefault("_shared", {})
+        if "phone" not in cache:
+            from datamate.phone import Phone
+            try:
+                cache["phone"] = Phone(self)
+            except (ValueError, KeyError, TypeError):
+                cache["phone"] = None
+        return cache["phone"]
 
     @property
     def imports(self):

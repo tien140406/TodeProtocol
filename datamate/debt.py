@@ -193,3 +193,18 @@ class Debt:
         p = self.pay[(self.pay["day"] >= s) & (self.pay["day"] <= e)].merge(credit[["day"]], left_on="order",
                                                                             right_index=True, suffixes=("", "_buy"))
         return float(p.loc[p["day"] > p["day_buy"], "amount"].sum())  # paid on the buying day is paid at purchase
+
+
+class BookDebt(Debt):
+    """§4 debt read off the shop's own debt and installment books (orders with what was left owed after buying)."""
+
+    def __init__(self, sales, orders: pd.DataFrame, pay: pd.DataFrame):
+        self.s, self.end = sales, None
+        df = sales.df.drop_duplicates("order").set_index("order")
+        o = orders.copy()
+        for c in ("status", "customer", "customer_id", "payment"):
+            o[c] = df[c].reindex(o.index)
+        o["day"] = o["day"].where(o["day"].notna(), df["day"].reindex(o.index))
+        o = o[o["day"].notna() & (o["status"] != "cancelled")]
+        o["paid_at_buy"], o["credit"] = 0.0, True  # the books hold what was still owed once the customer left the shop
+        self.o, self.pay = o, pay[["order", "day", "amount"]]
