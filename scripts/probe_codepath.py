@@ -37,6 +37,7 @@ def main() -> None:
     ap.add_argument("--n", type=int, default=3)
     ap.add_argument("--agree", type=float, default=1.0)
     ap.add_argument("--base-url", default="http://127.0.0.1:8080/v1")
+    ap.add_argument("--workers", type=int, default=4, help="concurrent LLM requests (llama.cpp: 4, vLLM: 32-64)")
     ap.add_argument("--limit", type=int, default=0, help="only the first N questions (same order as a previous run)")
     a = ap.parse_args()
     qs = [json.loads(x) for x in open(a.questions or a.split / "questions.jsonl", encoding="utf-8")]
@@ -76,7 +77,7 @@ def main() -> None:
             return q, {"type": "abstain"}, f"error:{type(e).__name__}"
 
     c = Counter()
-    with ThreadPoolExecutor(4) as ex:
+    with ThreadPoolExecutor(a.workers) as ex:
         for n, (q, final, how) in enumerate(ex.map(one, todo), 1):
             answered = final.get("type") not in ("abstain", None)
             c[how if not answered else "answered"] += 1

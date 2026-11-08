@@ -6,6 +6,7 @@ usage: uv run python scripts/submit_direct.py data/public_test result/public_dir
 With an LLM url, questions still abstained go through the structured rewrite step (template + slots).
 """
 import json
+import os
 import sys
 import warnings
 from collections import Counter
@@ -28,6 +29,7 @@ from datamate.qtype import guess_type
 from datamate.vnlang import unknown_words
 
 CACHE = Path(".cache/businesses")
+WORKERS = int(os.environ.get("DATAMATE_WORKERS", "4"))  # concurrent LLM requests (llama.cpp: 4, vLLM: 32-64)
 
 
 def shop(split: Path, b: str):
@@ -97,7 +99,7 @@ def main(split: Path, out: Path, rewrite_url: str | None = None) -> None:
             return i, outs
 
         single = list(rows)  # the same run with one vote: comparing the two files measures the votes
-        with ThreadPoolExecutor(4) as ex:
+        with ThreadPoolExecutor(WORKERS) as ex:
             for n, (i, outs) in enumerate(ex.map(one, later), 1):
                 for target, ans, key in ((rows, agreed(outs), "rewrite"), (single, outs[0][0], "rewrite_1vote")):
                     if ans is not None and ans["type"] == guess_type(qs[i]["question"]):
