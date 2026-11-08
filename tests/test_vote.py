@@ -56,3 +56,13 @@ def test_split_vote_abstains_under_agreement_floor():
     top = Cluster({"type": "number", "answer": 5}, [0])
     assert decide([top], [], agree=1 / 3, agree_min=0.6) == {"type": "abstain"}
     assert decide([top], [], agree=2 / 3, agree_min=0.6) == {"type": "number", "answer": 5}
+
+
+def test_implausible_answers_from_the_question_alone():
+    from datamate.vote import implausible
+    assert implausible({"type": "number", "answer": 0}, "doanh thu tháng 3/2025") == "zero or empty"
+    assert implausible({"type": "percent", "answer": 130.0}, "nhóm cà phê chiếm bao nhiêu % doanh thu") == "percent out of range"
+    assert implausible({"type": "number", "answer": 2.5}, "có bao nhiêu đơn hôm qua") == "count not a whole number"
+    assert implausible({"type": "list", "answer": ["a", "b"]}, "top 3 mặt hàng bán chạy") == "top-k of another length"
+    assert implausible({"type": "number", "answer": -5}, "doanh thu tháng này so với tháng trước chênh bao nhiêu") is None
+    assert implausible({"type": "number", "answer": 1500000}, "doanh thu hôm qua") is None

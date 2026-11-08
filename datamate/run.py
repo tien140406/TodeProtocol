@@ -28,7 +28,7 @@ from datamate.fewshot import load_bank, select_fewshots
 from datamate.llm import LLM, candidate_seed
 from datamate.loader import cache_path, load_all, profile_path
 from datamate.profile import shop_sales
-from datamate.vote import cluster, decide, features
+from datamate.vote import cluster, decide, features, implausible
 
 SAMPLE_TEMPERATURE = 0.7
 AGREE_MIN = float(os.environ.get("DATAMATE_AGREE_MIN", "0.6"))  # share of candidates behind the answer (N >= 3)
@@ -119,7 +119,10 @@ def code_path(q: dict, as_of: date, ctx: Context, llm, n: int, msgs, flags, hits
     feats = features(clusters, len(cands), [c.repairs for c in cands], hits[0].score if hits else 0.0, flags)
     p = calibrator.predict(feats) if calibrator else None
     final = decide(clusters, flags, p, calibrator.tau if calibrator else 0.0, feats["agree"], agree_min if len(cands) >= 3 else 0.0)
-    log = {"id": q["id"], "final": final, "seconds": round(time.time() - t0, 2), "flags": flags, "p": p,
+    why = implausible(final, q["question"])  # an answer the question itself rules out (zero, 130% share, 2.5 orders...)
+    if why:
+        final = {"type": "abstain"}
+    log = {"id": q["id"], "final": final, "implausible": why, "seconds": round(time.time() - t0, 2), "flags": flags, "p": p,
            "prompt_hash": hashlib.sha1(json.dumps(msgs, ensure_ascii=False).encode()).hexdigest()[:16],
            "features": feats, "clusters": [{"answer": c.answer, "members": c.members} for c in clusters],
            "candidates": [{"code": c.code, "answer": c.answer, "error": c.error, "repairs": c.repairs,

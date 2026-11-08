@@ -11,7 +11,7 @@ from datamate.loader import Business
 from datamate.prompt import build_messages
 from datamate.qtype import asks_month, guess_type
 from datamate.sandbox import run_candidate
-from datamate.unanswerable import unanswerable_flags
+from datamate.unanswerable import capability_flags, unanswerable_flags
 
 MAX_REPAIRS = 2
 ZERO_RECHECK = ("Kết quả = 0. Kiểm tra lại bộ lọc: khoảng ngày (dùng đúng kỳ đã tính sẵn, s, e = ...), giá trị trạng thái "
@@ -40,7 +40,7 @@ class Candidate:
 
 def prepare(question: str, as_of: date, ctx: Context) -> tuple[list[dict], list[str], list[EntityHit]]:
     b = ctx.business
-    flags = unanswerable_flags(question, as_of, b)
+    flags = unanswerable_flags(question, as_of, b) + capability_flags(question, ctx.sales.at(as_of) if ctx.sales is not None else None)
     hits = link_entities(question, b)
     msgs = build_messages(question, as_of, b, ctx.rulebook, ctx.fewshots, hits, flags, guess_type(question), ctx.sales)
     return msgs, flags, hits

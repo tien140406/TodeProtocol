@@ -67,3 +67,32 @@ def decide(clusters: list[Cluster], flags: list[str], p: float | None = None, ta
     if agree < agree_min:  # candidates split: a wrong answer costs more than an abstain
         return {"type": "abstain"}
     return top.answer
+
+
+def implausible(answer: dict, question: str) -> str | None:
+    """Why an LLM answer cannot be right for this question, from the question alone (no labels); None when plausible.
+    Zero and empty answers count as implausible: the true zeros are mostly answered by the deterministic router."""
+    import re
+
+    from datamate.direct import _text
+    t, v, s = answer.get("type"), answer.get("answer"), _text(question)
+    if t in ("unanswerable", "abstain", None):
+        return None
+    if v in (None, "", [], {}) or (t == "number" and v == 0):
+        return "zero or empty"
+    if t == "percent" and isinstance(v, (int, float)):
+        if abs(v) > 1000 or (re.search(r"\bchiem\b|\bty trong\b|\bti trong\b", s) and not 0 <= v <= 100):
+            return "percent out of range"
+    if t == "number" and isinstance(v, (int, float)):
+        if re.search(r"\b(bao nhieu|may|so) (don|khach|lan|mat hang|san pham|sp|lo|ngay|nhan vien|dot|ban|nguoi)\b", s) \
+                and (v < 0 or v != int(v)):
+            return "count not a whole number"
+        if v < 0 and re.search(r"\b(doanh thu|tien|thu duoc)\b", s) and not re.search(r"\b(tang|giam|chenh|lech|thay doi|so voi|hon|kem)\b", s):
+            return "negative money"
+    if t == "list":
+        m = re.search(r"\btop (\d+)\b", s)
+        if m and isinstance(v, list) and len(v) != int(m[1]):
+            return "top-k of another length"
+    if t == "date" and isinstance(v, str) and not re.match(r"^(19[89]\d|20\d\d|21\d\d)-", v):
+        return "date out of range"
+    return None

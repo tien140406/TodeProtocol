@@ -22,7 +22,7 @@ from datamate.direct import route
 from datamate.linking import link_entities, normalize_question, shop_words
 from datamate.llm import LLM, candidate_seed
 from datamate.rewrite import agreed, rewrite_answers
-from datamate.unanswerable import unanswerable_flags
+from datamate.unanswerable import capability_flags, unanswerable_flags
 from datamate.loader import cache_path, load_cached, profile_path
 from datamate.profile import _readme_first, normalize_profile, validate_profile
 from datamate.qtype import guess_type
@@ -70,7 +70,8 @@ def main(split: Path, out: Path, rewrite_url: str | None = None) -> None:
                         r, how = r2, "corrected"
                 if r is not None:
                     final = format_answer(r["type"], r["answer"]) or {"type": "abstain"}
-                elif unanswerable_flags(q["question"], as_of, biz):  # the rules: 46/46 right on train
+                elif unanswerable_flags(q["question"], as_of, biz) or capability_flags(q["question"], s.at(as_of)):
+                    # the rules: 48/48 right on train
                     final, how = {"type": "unanswerable"}, "unanswerable"
             except Exception:  # one bad question must not stop the file
                 final, how = {"type": "abstain"}, "error"

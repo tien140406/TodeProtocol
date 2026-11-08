@@ -148,3 +148,34 @@ def unanswerable_flags(q: str, as_of: date, b: Business) -> list[str]:
         if re.search(qp, s) and not re.search(sp, schema):
             flags.append(f"missing:{cap}")
     return flags
+
+
+# what the shop's data, as the rulebook library reads it, cannot answer (the README may still mention the word)
+_DATA_CAPS = {
+    "line_cost": (r"lai gop|loi gop|lai rong|loi nhuan|lai nhat|loi nhat|tien lai|tien loi",  # not "gia von": stock value uses the catalog cost
+                  lambda s: s._line_cost() is None),  # §5: profit uses the cost written on the sale line, nothing else
+    "lots": (r"han dung|het han|han su dung|\bhsd\b", lambda s: s.lots is None),
+    "hour": (r"\bca (sang|chieu|toi)\b|gio cao diem|khung gio", lambda s: not s.df["hour"].notna().any()),
+    "staff": (r"nhan vien|thu ngan|nguoi ban\b", lambda s: not s.df["staff"].notna().any()),
+    "channel": (r"kenh ban|ban qua|qua (zalo|facebook|shopee|tiktok|dien thoai)|tai quay|\bonline\b",
+                lambda s: not s.df["channel"].notna().any()),
+}
+
+
+def capability_flags(q: str, sales) -> list[str]:
+    """Flags for questions the shop's own data cannot answer, judged on what the library reads (not on README words)."""
+    if sales is None:
+        return []
+    s, out = telex_fold(q), []
+    seen = sales.__dict__.setdefault("_shared", {}).setdefault("caps", {})  # per shop, not per day: computed once
+    for cap, (qp, lacks) in _DATA_CAPS.items():
+        if not re.search(qp, s):
+            continue
+        if cap not in seen:
+            try:
+                seen[cap] = bool(lacks(sales))
+            except Exception:  # a helper that cannot be built says nothing either way
+                seen[cap] = False
+        if seen[cap]:
+            out.append(f"no_data:{cap}")
+    return out
