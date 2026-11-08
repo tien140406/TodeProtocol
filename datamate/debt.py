@@ -9,7 +9,7 @@ from datetime import date
 
 import pandas as pd
 
-from datamate.cleaners import norm_key
+from datamate.cleaners import norm_key, parse_number
 
 _TOTAL = ("tong sau giam gia", "phai thu", "tong don", "tong thanh toan", "tong bill", "tong tien", "tongtien", "tong")
 _REMAIN = ("con no", "du no", "con phai thu", "chua tra", "con lai")
@@ -38,6 +38,30 @@ def _is_time(s: pd.Series) -> bool:
     return len(head) > 0 and pd.to_datetime(head, errors="coerce", format="mixed").notna().mean() >= 0.9
 
 
+_MONEY = r"(\d[\d.,]*\s*(?:tr\s*\d*|trieu|k|nghin|ngan|d|dong|vnd)?)"
+
+
+def _note_left(v, total: float | None = None) -> float | None:
+    """Still owed according to a debt note: 0 when paid off ('đã trả đủ', 'khách trả hết rồi') or no note; the
+    amount after 'thiếu lại' / 'ghi sổ' / 'nợ'; the whole order for 'nợ cả đơn' / 'chưa trả'; the order minus what was
+    paid for 'đưa trước X, còn lại ghi sổ'. None when the note says none of these (the caller gives up on debt)."""
+    if v is None or (isinstance(v, float) and v != v) or not str(v).strip():
+        return 0.0
+    t = norm_key(v)
+    money = lambda s: parse_number(s.replace(" ", ""))
+    if re.search(r"\b(du|het|xong)\b", t):
+        return 0.0
+    m = re.search(rf"\b(?:con thieu|con no|con lai|thieu lai|thieu|ghi no|ghi so|no)\s+{_MONEY}", t)
+    if m:
+        return money(m[1])
+    if total is not None and re.search(r"\bno ca don\b|\bchua tra\b|\bghi no ca\b", t):
+        return float(total)
+    m = re.search(rf"\b(?:dua truoc|tra truoc|tra|ck|dua)\s+{_MONEY}.*\b(?:con lai|con) (?:ghi so|ghi no|no)\b", t)
+    if total is not None and m:
+        return max(float(total) - money(m[1]), 0.0)
+    return None
+
+
 class Debt:
     def __init__(self, sales, debt_cats=("debt",)):
         self.s = sales
@@ -53,11 +77,20 @@ class Debt:
         nums = [c for c in o.columns if pd.api.types.is_numeric_dtype(o[c])]
         total = dc["total"] if dc.get("total") in nums else _pick(nums, _TOTAL)
         remain = dc["remain"] if dc.get("remain") in nums else _pick(nums, _REMAIN)
-        self.end = None  # set when only the shop's 'remaining debt at the end of the data' column can be used
-        if total is None and not (remain and dc.get("remain_at_end")):
+        ids = o[key].astype(str).str.strip()
+        left_at_end = None  # the shop's own 'still owed at the end of the data', when the README says it holds then
+        if remain and dc.get("remain_at_end"):
+            left_at_end = pd.to_numeric(o.set_index(ids)[remain], errors="coerce").fillna(0)
+        elif dc.get("note") in o.columns and dc.get("remain_at_end"):
+            tot = pd.to_numeric(o[total], errors="coerce") if total else pd.Series(None, index=o.index, dtype=float)
+            left_at_end = pd.Series([_note_left(v, None if pd.isna(x) else x) for v, x in zip(o[dc["note"]], tot)],
+                                    index=ids, dtype=object)
+            if left_at_end.isna().any():  # a note we cannot read: no debt answers rather than wrong ones
+                raise ValueError("unreadable debt note")
+        self.end = None  # set when only the shop's 'remaining debt at the end of the data' can be used
+        if total is None and left_at_end is None:
             raise ValueError("no order total column")
         df = sales.df.drop_duplicates("order").set_index("order")
-        ids = o[key].astype(str).str.strip()
         orders = pd.DataFrame({"total": pd.to_numeric(o[total], errors="coerce").fillna(0).to_numpy() if total else 0.0},
                               index=ids)
         for c in ("day", "status", "customer", "customer_id", "payment"):
@@ -72,12 +105,12 @@ class Debt:
         try:
             self.pay = self._receipts(tables, set(orders.index), ot, dc.get("paid"))
         except ValueError:
-            if not (remain and dc.get("remain_at_end")):
+            if left_at_end is None:
                 raise
-            # no payment history: the README's remaining-debt column holds at the end of the data, and only then
+            # no payment history: the README's remaining-debt figure holds at the end of the data, and only then
             self.pay = pd.DataFrame(columns=["order", "day", "amount"])
             self.end = sales.df["day"].max()
-            self.left = pd.to_numeric(o.set_index(ids)[remain], errors="coerce").fillna(0)
+            self.left = left_at_end
         from datamate.direct import _pay_cat  # payment classes shared with the router
         cats = orders["payment"].map(lambda x: _pay_cat(x) if pd.notna(x) else None)
         # §4: cancelled orders, COD and marketplace orders are no customer debt

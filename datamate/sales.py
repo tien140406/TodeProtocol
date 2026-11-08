@@ -193,6 +193,18 @@ class Sales:
                 cache["stock"] = None
         return cache["stock"]
 
+    @property
+    def lots(self):
+        """Rulebook §5 lots / expiry helper (datamate.lots.Lots), or None when the shop keeps no lot records."""
+        cache = self.__dict__.setdefault("_shared", {})
+        if "lots" not in cache:
+            from datamate.lots import Lots
+            try:
+                cache["lots"] = Lots(self)
+            except (ValueError, KeyError, TypeError):
+                cache["lots"] = None
+        return cache["lots"]
+
     def at(self, as_of: date) -> "Sales":
         """Same shop seen on another day: construction does not depend on as_of, only the queries do."""
         c = copy.copy(self)

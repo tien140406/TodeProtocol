@@ -82,3 +82,24 @@ def test_remaining_debt_column_named_by_the_readme_answers_only_from_the_end_of_
     assert d is not None and d.total_owed(date(2025, 3, 31)) == 170  # walk-in debt counts in the total
     with pytest.raises(LookupError):
         d.total_owed(date(2025, 3, 6))  # before the end of the data: no payment history to go back with
+
+
+def test_debt_state_written_in_a_note():
+    from datetime import date
+
+    import pandas as pd
+
+    from datamate.debt import _note_left
+    from datamate.readme_profile import debt_columns
+    from datamate.sales import Sales
+    assert _note_left("nợ 1415k, khách ck đủ rồi") == 0 and _note_left("đã đưa 500k, còn thiếu 1tr2") == 1_200_000
+    assert _note_left(None) == 0 and _note_left("khách hẹn tuần sau") is None
+    assert _note_left("ck 139k, thiếu lại 162 nghìn") == 162_000 and _note_left("trả 259k, nợ 449.500đ") == 449_500
+    assert _note_left("nợ cả đơn", 300_000) == 300_000 and _note_left("đưa trước 236k, còn lại ghi sổ", 300_000) == 64_000
+    readme = "- **Còn nợ**: ghi chú nợ ở **Note** là tình trạng của đơn tính đến hết ngày cuối dữ liệu."
+    hd = pd.DataFrame({"Mã": ["A", "B", "C"], "Ngày": pd.to_datetime(["2025-03-01", "2025-03-05", "2025-03-09"]),
+                       "Tiền": [100, 200, 300], "Note": [None, "nợ 200k, đã trả đủ", "còn thiếu 50k"]})
+    prof = {"lines": {"table": "HD", "order_id": "Mã", "product": None, "qty": None, "amount": "Tiền"},
+            "date": {"table": "HD", "column": "Ngày"}, "debt_cols": debt_columns(readme)}
+    d = Sales({"HD": hd}, prof, date(2025, 3, 31)).debt
+    assert d is not None and d.total_owed(date(2025, 3, 31)) == 50_000

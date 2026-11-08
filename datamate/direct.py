@@ -760,7 +760,7 @@ def _delivery_batches(sales: Sales) -> pd.DataFrame | None:
         if not re.search(r"giao|cho hang|van chuyen", _colfold(name)):
             continue
         cols = {_colfold(c): c for c in t.columns}
-        when = next((cols[c] for c in cols if re.search(r"ngay (giao|cho)", c)), None)
+        when = next((cols[c] for c in cols if re.search(r"(ngay|thoi gian|thoi diem) (giao|cho)", c)), None)
         batch = next((cols[c] for c in cols if re.search(r"lan giao|luot giao|dot giao|^dot$|^lan$|^luot$", c)), None)
         key = next((c for c in t.columns if c != "_source" and t[c].astype(str).str.strip().isin(ids).mean() >= 0.9), None)
         if when and batch and key:
@@ -885,9 +885,58 @@ def _route_stock(q: str, s: str, as_of: date, sales: Sales) -> dict | None:
     return {"type": "number", "answer": int(left) if float(left).is_integer() else left}
 
 
+_EXPIRY_Q = re.compile(r"\bhet han\b|\bhan dung\b|\bhan su dung\b|\bhsd\b")
+_ON_DAY = re.compile(r"\b(?:theo ton kho|tinh den het|den het|den cuoi|cuoi) ngay (\d{1,2})/(\d{1,2})/(\d{4})\b")
+
+
+def _route_lots(q: str, s: str, as_of: date, sales: Sales) -> dict | None:
+    """Rulebook §5: lots left on day D and their expiry: the nearest-expiry lot of an item, lots / items / the capital
+    in lots expiring in a window, items listed by their earliest expiry (then code)."""
+    if not _EXPIRY_Q.search(s):
+        return None
+    lots = sales.lots
+    if lots is None:
+        return None
+    m = _ON_DAY.search(s)
+    d = date(int(m[3]), int(m[2]), int(m[1])) if m else as_of
+    left = lots.left(d)
+    live = left[(left["left"] > 0) & (left["expiry"] >= d)]  # still in stock and not yet expired on day D
+    if re.search(r"\bgan het han nhat\b", s):
+        pf = _product_filter(sales, s, [m.span()] if m else [])
+        if not pf:
+            return None
+        codes = set(sales.df.loc[pf[0](sales.df).to_numpy(dtype=bool), "code"].astype(str).str.strip())
+        x = live.loc[live["item"].isin(codes), "expiry"].min()
+        return {"type": "date", "answer": x.isoformat()} if pd.notna(x) else None
+    m2 = _SPAN.search(s)
+    if m2:
+        a, e = date(int(m2[3]), int(m2[2]), int(m2[1])), date(int(m2[6]), int(m2[5]), int(m2[4]))
+    elif (m3 := re.search(r"\btu (?:nay|hom nay) den (?:het )?(?:ngay )?(\d{1,2})/(\d{1,2})/(\d{4})\b", s)):
+        a, e = d, date(int(m3[3]), int(m3[2]), int(m3[1]))
+    elif (m4 := re.search(r"\btrong (\d+) ngay toi\b", s)):
+        a, e = d, d + timedelta(days=int(m4[1]))
+    else:
+        return None
+    span = live[(live["expiry"] >= a) & (live["expiry"] <= e)]
+    if re.search(r"\btien von\b", s):
+        if lots.cost is None:
+            return None
+        return {"type": "number", "answer": _money_int(float((span["left"] * lots.cost.reindex(span.index)).sum()))}
+    if re.search(r"\b(may|bao nhieu|so) lo\b", s):
+        return {"type": "number", "answer": int(len(span))}
+    if re.search(r"\b(may|bao nhieu|so) (mat hang|san pham|sp|loai hang|thuoc)\b", s):
+        return {"type": "number", "answer": int(span["item"].nunique())}
+    if re.search(r"\b(hang|san pham|sp|mat hang|thuoc) nao\b|\bnhung (sp|san pham|mat hang|hang|thuoc)\b", s):
+        first = span.groupby("item")["expiry"].min().reset_index().sort_values(["expiry", "item"])
+        names = lots.names()
+        return {"type": "list", "answer": [names.get(i, i) for i in first["item"]]} if len(first) else None
+    return None
+
+
 def route_more(q: str, s: str, as_of: date, sales: Sales) -> dict | None:
     raw = _raw(q)
-    for f in (lambda: _route_debt(q, s, as_of, sales), lambda: _route_imports(q, s, as_of, sales),
+    for f in (lambda: _route_lots(q, s, as_of, sales),
+              lambda: _route_debt(q, s, as_of, sales), lambda: _route_imports(q, s, as_of, sales),
               lambda: _route_staff(q, s, as_of, sales), lambda: _route_deliveries(q, s, as_of, sales),
               lambda: _route_unsold(q, s, as_of, sales), lambda: _route_profit(q, s, as_of, sales),
               lambda: _route_stock(q, s, as_of, sales),

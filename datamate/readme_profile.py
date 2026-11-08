@@ -200,4 +200,8 @@ def debt_columns(readme: str) -> dict:
         elif w.startswith("so khach con no cua don"):
             out.setdefault("remain", name.strip())
             out["remain_at_end"] = "tinh den het ngay cuoi du lieu" in w
+    # 'ghi chú nợ ở **Note** là tình trạng của đơn tính đến hết ngày cuối dữ liệu': the debt state is written in a note
+    m = re.search(r"ghi chú nợ ở \*\*([^*]+)\*\*[^.\n]*tính đến hết ngày cuối dữ liệu", readme or "")
+    if m and "remain" not in out:
+        out.update(note=m[1].strip(), remain_at_end=True)
     return out
