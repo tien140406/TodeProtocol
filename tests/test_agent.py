@@ -91,3 +91,20 @@ def test_month_question_gets_year_month(shop_pickle):
     reply = "```python\ndef answer(tables, periods, as_of):\n    return {'type': 'date', 'value': '2025-10-01'}\n```"
     c = attempt("tháng nào doanh thu cao nhất", date(2025, 3, 31), ctx(shop_pickle), FakeLLM([reply]), seed=1, temperature=0.0)
     assert c.answer == {"type": "date", "answer": "2025-10"}
+
+
+def test_thinking_reply_keeps_only_what_follows_the_reasoning():
+    from types import SimpleNamespace
+
+    from datamate.llm import LLM, THINK_TOKENS
+    seen = {}
+
+    def create(**kw):
+        seen.update(kw)
+        msg = SimpleNamespace(content="<think>```python\ndef answer(): draft\n```</think>\nfinal")
+        return SimpleNamespace(choices=[SimpleNamespace(message=msg)])
+
+    llm = LLM.__new__(LLM)
+    llm.model, llm.client = "qwen", SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=create)))
+    assert llm.complete([], seed=1, temperature=0.6, think=True).strip() == "final"
+    assert seen["max_tokens"] == THINK_TOKENS and seen["extra_body"]["chat_template_kwargs"]["enable_thinking"]

@@ -54,14 +54,14 @@ def _feedback(error: str, b: Business) -> str:
 
 
 def attempt(question: str, as_of: date, ctx: Context, llm, seed: int, temperature: float,
-            messages: list[dict] | None = None, expected_type: str | None = None) -> Candidate:
+            messages: list[dict] | None = None, expected_type: str | None = None, think: bool = False) -> Candidate:
     t0 = time.time()
     msgs = list(messages or prepare(question, as_of, ctx)[0])
     expected_type = expected_type or guess_type(question)
     code, error, raw = None, None, None
     zero = None  # a valid 0 kept while the model re-checks it once
     for round_ in range(MAX_REPAIRS + 1):
-        reply = llm.complete(msgs, seed=seed + round_, temperature=temperature)
+        reply = llm.complete(msgs, seed=seed + round_, temperature=temperature, **({"think": True} if think else {}))
         code = extract_code(reply)
         if code is None:
             error = "Không thấy khối ```python chứa def answer(tables, periods, as_of)."

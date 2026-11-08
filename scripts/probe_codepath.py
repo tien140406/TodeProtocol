@@ -38,6 +38,7 @@ def main() -> None:
     ap.add_argument("--questions", type=Path)
     ap.add_argument("--n", type=int, default=3)
     ap.add_argument("--agree", type=float, default=1.0)
+    ap.add_argument("--think", type=int, default=0, help="extra candidates with thinking on (vote like the others)")
     ap.add_argument("--base-url", default="http://127.0.0.1:8080/v1")
     ap.add_argument("--no-gate", action="store_true", help="also run the kinds the gate skips (to measure them)")
     ap.add_argument("--log", help="jsonl with each question's kind, vote share and answer")
@@ -76,7 +77,8 @@ def main() -> None:
             msgs, flags, hits = prepare(q["question"], as_of, ctx)
             if flags:
                 return q, {"type": "abstain"}, "flagged"
-            final, log = code_path(q, as_of, ctx, llm, a.n, msgs, flags, hits, agree_min=a.agree, gate=not a.no_gate)
+            final, log = code_path(q, as_of, ctx, llm, a.n, msgs, flags, hits, agree_min=a.agree, gate=not a.no_gate,
+                                   think=a.think)
             if a.log:  # per question: kind, would-be gated, vote share and winning answer, to set thresholds offline
                 with lock:
                     with open(a.log, "a", encoding="utf-8") as f:

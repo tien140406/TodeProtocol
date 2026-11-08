@@ -31,6 +31,7 @@ from datamate.profile import shop_sales
 from datamate.vote import cluster, decide, features, implausible
 
 SAMPLE_TEMPERATURE = 0.7
+THINK_TEMPERATURE = 0.6  # Qwen's setting for thinking mode
 AGREE_MIN = float(os.environ.get("DATAMATE_AGREE_MIN", "0.6"))  # share of candidates behind the answer (N >= 3)
 ADAPTIVE_FIRST = 3
 RESERVE_S = 600  # stop starting questions 10 min before the deadline
@@ -99,7 +100,7 @@ def solve(q: dict, ctx: Context, llm, n: int, bank: list[dict], calibrator=None,
 
 def code_path(q: dict, as_of: date, ctx: Context, llm, n: int, msgs, flags, hits, calibrator=None,
               agree_min: float = AGREE_MIN, rewritten: str | None = None, t0: float | None = None,
-              gate: bool = True) -> tuple[dict, dict]:
+              gate: bool = True, think: int = 0) -> tuple[dict, dict]:
     """The LLM writes code against the tables: n candidates, answered only when enough of them agree."""
     t0 = time.time() if t0 is None else t0
     if gate and not flags and not llm_may_answer(q["question"]):  # kinds the code path gets wrong more often than right
@@ -115,6 +116,9 @@ def code_path(q: dict, as_of: date, ctx: Context, llm, n: int, msgs, flags, hits
     first = cluster([c.answer for c in cands])
     if n > len(cands) and not (len(first) == 1 and first[0].size == len(cands)):
         cands += [run(i) for i in range(len(cands), n)]
+    if think:  # reasoning samples always run and vote like the others (seeds after the plain ones)
+        cands += [attempt(q["question"], as_of, ctx, llm, candidate_seed(q["id"], n + j), THINK_TEMPERATURE, msgs, think=True)
+                  for j in range(think)]
     clusters = cluster([c.answer for c in cands])
     feats = features(clusters, len(cands), [c.repairs for c in cands], hits[0].score if hits else 0.0, flags)
     p = calibrator.predict(feats) if calibrator else None
