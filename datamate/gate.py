@@ -26,22 +26,5 @@ def kind(question: str) -> str | None:
     return next((k for k, rx in KINDS if re.search(rx, s)), None)
 
 
-# a skipped kind is let through when the shop has the rulebook helper for it (shown to the model in the prompt): the model
-# then calls exact code instead of recomputing the rule from raw tables, which is what it got wrong
-_HELPER = {
-    "debt": lambda s: s.debt is not None,
-    "profit": lambda s: s._line_cost() is not None,
-    "channel": lambda s: s.df["channel"].notna().any(),
-    "shift": lambda s: s.df["hour"].notna().any(),
-    "unit_qty": lambda s: bool(s.base_units()),
-}
-
-
-def llm_may_answer(question: str, sales=None) -> bool:
-    k = kind(question)
-    if k not in SKIP:
-        return True
-    try:
-        return sales is not None and k in _HELPER and bool(_HELPER[k](sales))
-    except Exception:
-        return False
+def llm_may_answer(question: str) -> bool:
+    return kind(question) not in SKIP

@@ -37,7 +37,6 @@ def main() -> None:
     ap.add_argument("--n", type=int, default=3)
     ap.add_argument("--agree", type=float, default=1.0)
     ap.add_argument("--base-url", default="http://127.0.0.1:8080/v1")
-    ap.add_argument("--limit", type=int, default=0, help="only the first N questions (same order as a previous run)")
     a = ap.parse_args()
     qs = [json.loads(x) for x in open(a.questions or a.split / "questions.jsonl", encoding="utf-8")]
     gold_f = a.split / "answers.jsonl"
@@ -59,13 +58,11 @@ def main() -> None:
                 todo.append(q)
         elif ctx.sales is None or route(q["question"], as_of, ctx.sales.at(as_of)) is None:
             todo.append(q)
-    todo = todo[:a.limit] if a.limit else todo
     llm = LLM(a.base_url, "qwen")
 
     def one(q):
         ctx, as_of = shops[q["business_id"]], date.fromisoformat(q["as_of_date"])
-        shots = select_fewshots(q["question"], bank, exclude_business=q["business_id"] if gold else None,
-                                library=ctx.sales is not None)
+        shots = select_fewshots(q["question"], bank, exclude_business=q["business_id"] if gold else None)
         ctx = dataclasses.replace(ctx, fewshots=shots)
         try:
             msgs, flags, hits = prepare(q["question"], as_of, ctx)

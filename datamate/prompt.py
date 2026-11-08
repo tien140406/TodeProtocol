@@ -1,5 +1,5 @@
 """Prompt construction. The system message depends only on the rulebook, so vLLM prefix caching reuses it."""
-from datetime import date, timedelta
+from datetime import date
 
 from datamate.linking import EntityHit, normalize_question, shop_words
 from datamate.loader import Business, schema_summary
@@ -73,30 +73,6 @@ DÙNG `sales` thay vì tự lọc trạng thái/đơn trả từ bảng gốc. s
 {missing}"""
 
 
-# rulebook helpers the shop's data supports (shown only when the shop has them; each is already exact to the rulebook)
-_EXTRA = [
-    (lambda s: s.debt is not None,
-     "- Công nợ (§4): d = sales.debt; d.total_owed(x, min_age=None) -> tổng nợ còn lại hết ngày x (min_age=N: chỉ khoản quá N "
-     "ngày); d.aging(x) -> [nợ 0–7 ngày, 8–15 ngày, trên 15 ngày]; d.by_customer(x) -> Series nợ theo mã khách (đã bỏ khách "
-     "lẻ; tên ở d.o['customer']); d.added(s, e, customer_id=None) / d.collected(s, e, customer_id=None) -> nợ thêm / thu nợ "
-     "trong kỳ. LookupError nghĩa là dữ liệu không đủ để trả lời ngày/kỳ đó."),
-    (lambda s: s.imports is not None,
-     "- Nhập hàng (§5): sales.imports.spent(s, e) -> tiền nhập trong kỳ; sales.imports.avg_price(s, e, product, unit) -> giá "
-     "nhập bình quân một đơn vị; sales.imports.top_supplier(s, e) -> nhà cung cấp nhập nhiều tiền nhất."),
-    (lambda s: s.stock is not None,
-     "- Tồn kho (§5): sales.stock.left_at(product, x) -> tồn hết ngày x theo đơn vị cơ bản; sales.stock.units(product) -> "
-     "{đơn vị: hệ số}; sales.stock.value(x) -> giá trị tồn theo giá vốn."),
-    (lambda s: s._line_cost() is not None,
-     "- Lãi (§5): sales.gross_profit(s, e, by_product=False) -> lãi gộp (by_product=True: theo mặt hàng); "
-     "sales.expenses(s, e) -> chi phí vận hành trong kỳ (lãi ròng = lãi gộp - chi phí)."),
-    (lambda s: bool(s.base_units()),
-     "- Đơn vị (§3): sales.base_units() -> {mặt hàng: đơn vị cơ bản}; 'bán được bao nhiêu <đơn vị>' = tổng base_qty của "
-     "các mặt hàng có đơn vị cơ bản đó."),
-    (lambda s: s.df["hour"].notna().any(),
-     "- Giờ: cột hour trong sales.valid() / sales.orders() là giờ tạo đơn (ca sáng 6–13 giờ, ca chiều 14–21 giờ)."),
-]
-
-
 def sales_doc(sales) -> str:
     df = sales.df
     have = [c for c in ("order", "date", "day", "product", "code", "qty", "base_qty", "amount", "customer", "walk_in",
@@ -104,38 +80,13 @@ def sales_doc(sales) -> str:
             and (sales.has_lines or c not in ("qty", "base_qty"))]
     gone = [c for c in ("product", "customer", "staff", "payment") if c not in have]
     missing = f"Shop không ghi: {', '.join(gone)} (các cột này rỗng trong sales; tìm ở bảng gốc nếu cần)." if gone else ""
-    extra = []
-    for ok, line in _EXTRA:
-        try:
-            if ok(sales):
-                extra.append(line)
-        except Exception:  # a helper that cannot be built for this shop is simply not offered
-            pass
-    return SALES_DOC.format(cols=", ".join(have), missing=missing).strip() + ("\n" + "\n".join(extra) if extra else "")
-
-
-def date_anchors(as_of: date) -> str:
-    """Relative periods worked out for the model (inclusive ends, rulebook §2), for questions the rules did not resolve."""
-    mon = as_of - timedelta(days=as_of.weekday())
-    m1 = as_of.replace(day=1)
-    pm_end = m1 - timedelta(days=1)
-    pm1 = pm_end.replace(day=1)
-    q1 = date(as_of.year, 3 * ((as_of.month - 1) // 3) + 1, 1)
-    return "\n".join([
-        f"- hôm nay {as_of} ({['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'][as_of.weekday()]}); hôm qua {as_of - timedelta(days=1)}",
-        f"- tuần này {mon} .. {as_of}; tuần trước {mon - timedelta(days=7)} .. {mon - timedelta(days=1)}",
-        f"- tháng này {m1} .. {as_of}; tháng trước {pm1} .. {pm_end} "
-        f"(so cùng số ngày: {pm1} .. {pm1.replace(day=min(as_of.day, pm_end.day))})",
-        f"- quý này {q1} .. {as_of}; từ đầu năm {as_of.replace(month=1, day=1)} .. {as_of}",
-        f"- 7 ngày gần nhất {as_of - timedelta(days=6)} .. {as_of}; 30 ngày gần nhất {as_of - timedelta(days=29)} .. {as_of}",
-    ])
+    return SALES_DOC.format(cols=", ".join(have), missing=missing).strip()
 
 
 def build_messages(question: str, as_of: date, b: Business, rulebook: str, fewshots: list[dict],
                    hits: list[EntityHit], flags: list[str], expected_type: str | None = None, sales=None) -> list[dict]:
     parts = [f"# README của shop\n{b.readme.strip()}",
-             f"# Các bảng (đã làm sạch)\nDữ liệu từ {b.data_start} đến {b.data_end}.\n"
-             f"{schema_summary(b, n_rows=1 if sales is not None else 3)}"]  # with sales the raw tables are a fallback
+             f"# Các bảng (đã làm sạch)\nDữ liệu từ {b.data_start} đến {b.data_end}.\n{schema_summary(b)}"]
     if sales is not None:
         parts.append(sales_doc(sales))
     if hits:
@@ -152,7 +103,6 @@ def build_messages(question: str, as_of: date, b: Business, rulebook: str, fewsh
         hint += f"\nTừ chưa nhận ra: {', '.join(odd)} (có thể là viết tắt/teencode hoặc tên riêng; tự suy ra từ ngữ cảnh)"
     if expected_type:
         hint += f"\nKiểu đáp án dự kiến: {expected_type} (đổi nếu câu hỏi rõ ràng cần kiểu khác)"
-    hint += "\nMốc thời gian (gồm cả hai đầu):\n" + date_anchors(as_of)
     resolved = question_periods(question, as_of)
     if resolved:
         hint += "\nKỳ thời gian đã tính sẵn theo rulebook (gồm cả hai đầu, dùng đúng các ngày này):\n" + "\n".join(
