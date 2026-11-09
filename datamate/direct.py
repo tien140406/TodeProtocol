@@ -74,10 +74,15 @@ def _periods(q: str, s: str, as_of: date) -> list[tuple[str, tuple]]:
     return [(lbl, p) for lbl, p in question_periods(q, as_of) if lbl not in ("tháng trước", "tháng trước cùng số ngày")]
 
 
+# §6 phone and repair-shop routes: public v16b (without them) scored 0.678 vs 0.658 with them, i.e. they were
+# mostly wrong; kept in the library, off in the router until they can be checked on questions with answers.
+INDUSTRY_ROUTES = False
+
+
 def route(q: str, as_of: date, sales: Sales) -> dict | None:
     """{'type', 'answer'} for a question the library answers exactly, or None (the LLM path takes it)."""
     s = _text(q)
-    r = _route_phone(q, s, as_of, sales) if sales.phone is not None else None  # §6 phones before generic filters
+    r = _route_phone(q, s, as_of, sales) if INDUSTRY_ROUTES and sales.phone is not None else None  # §6 phones before generic filters
     if r is not None:
         return r
     r = _route_plain(q, s, as_of, sales) if _understood(s) else route_filtered(q, s, as_of, sales)
@@ -1122,7 +1127,8 @@ def _phone_measure(s: str, v: pd.DataFrame, sales: Sales, a, b) -> dict | None:
 
 def route_more(q: str, s: str, as_of: date, sales: Sales) -> dict | None:
     raw = _raw(q)
-    for f in (lambda: _route_repair(q, s, as_of, sales), lambda: _route_lots(q, s, as_of, sales),
+    for f in ((lambda: _route_repair(q, s, as_of, sales)) if INDUSTRY_ROUTES else (lambda: None),
+              lambda: _route_lots(q, s, as_of, sales),
               lambda: _route_debt(q, s, as_of, sales), lambda: _route_imports(q, s, as_of, sales),
               lambda: _route_staff(q, s, as_of, sales), lambda: _route_deliveries(q, s, as_of, sales),
               lambda: _route_unsold(q, s, as_of, sales), lambda: _route_profit(q, s, as_of, sales),

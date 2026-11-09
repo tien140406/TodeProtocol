@@ -20,7 +20,8 @@ def shop():
     return Sales({"So": so, "Tho": tho}, prof, D)
 
 
-def test_repair_book_rules():
+def test_repair_book_rules(monkeypatch):
+    monkeypatch.setattr("datamate.direct.INDUSTRY_ROUTES", True)  # off in production, the library still works
     s = shop().at(D)
     ask = lambda q: route(q, D, s)["answer"]
     assert sorted(s.df["staff"].unique()) == ["Lương Chi Đức", "Đoàn Bảo Phúc"]  # 'A.Đức', 'a Đức', 'Đức' are one man

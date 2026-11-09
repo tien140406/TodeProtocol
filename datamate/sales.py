@@ -187,7 +187,8 @@ class Sales:
                 cache["debt"] = Debt(self)
             except (ValueError, KeyError):
                 cache["debt"] = None
-            if cache["debt"] is None and self.phone is not None:  # §6 phones: the debt book plus the installment book
+            from datamate import direct
+            if cache["debt"] is None and direct.INDUSTRY_ROUTES and self.phone is not None:  # §6 phones: the debt book plus the installment book
                 from datamate.debt import BookDebt
                 try:
                     cache["debt"] = BookDebt(self, *self.phone.credit_books())
