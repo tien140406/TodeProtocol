@@ -26,5 +26,5 @@ COPY fewshot/bank.jsonl /code/training_code/data/bank.jsonl
 COPY docker/README.md /code/README.md
 COPY predict.sh /code/predict.sh
 COPY datamate /code/src/datamate
-RUN sed -i "s/$//" /code/predict.sh && chmod +x /code/predict.sh
+RUN sed -i 's/\r$//' /code/predict.sh && chmod +x /code/predict.sh
 CMD ["bash", "/code/predict.sh"]
