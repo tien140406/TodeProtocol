@@ -106,5 +106,8 @@ def test_thinking_reply_keeps_only_what_follows_the_reasoning():
 
     llm = LLM.__new__(LLM)
     llm.model, llm.client = "qwen", SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=create)))
+    from datamate.llm import TRACE, trace_reset
+    trace_reset()
     assert llm.complete([], seed=1, temperature=0.6, think=True).strip() == "final"
+    assert TRACE.thinking == ["```python\ndef answer(): draft\n```"]  # kept verbatim for the logs
     assert seen["max_tokens"] == THINK_TOKENS and seen["extra_body"]["chat_template_kwargs"]["enable_thinking"]

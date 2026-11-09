@@ -25,14 +25,16 @@ from datamate.rewrite import answer_by_rewrite
 from datamate.vnlang import unknown_words
 from datamate.calibrate import Calibrator
 from datamate.fewshot import load_bank, select_fewshots
-from datamate.llm import LLM, candidate_seed
+from datamate.llm import LLM, TRACE, candidate_seed, trace_reset
 from datamate.loader import cache_path, load_all, profile_path
 from datamate.profile import shop_sales
 from datamate.vote import cluster, decide, features, implausible
 
 SAMPLE_TEMPERATURE = 0.7
 THINK_TEMPERATURE = 0.6  # Qwen's setting for thinking mode
-AGREE_MIN = float(os.environ.get("DATAMATE_AGREE_MIN", "0.6"))  # share of candidates behind the answer (N >= 3)
+AGREE_MIN = float(os.environ.get("DATAMATE_AGREE_MIN", "0.75"))  # public: 75-89% answers ~2/3 right, 50-74% lose
+THINK = int(os.environ.get("DATAMATE_THINK", "4"))  # thinking candidates on a split vote (v16 0.658 vs 0.650 without)
+THINK_MORE = int(os.environ.get("DATAMATE_THINK_MORE", "4"))  # more when still split and abstaining (v17b)
 ADAPTIVE_FIRST = 3
 RESERVE_S = 600  # stop starting questions 10 min before the deadline
 
@@ -69,18 +71,18 @@ class Budget:
 
 
 def solve(q: dict, ctx: Context, llm, n: int, bank: list[dict], calibrator=None,
-          exclude_own_shop: bool = False) -> tuple[dict, dict]:
+          exclude_own_shop: bool = False, full_n: int = 8) -> tuple[dict, dict]:
     t0 = time.time()
     as_of = date.fromisoformat(q["as_of_date"])
     shots = select_fewshots(q["question"], bank, exclude_business=q["business_id"] if exclude_own_shop else None)
     ctx = dataclasses.replace(ctx, fewshots=shots)
     msgs, flags, hits = prepare(q["question"], as_of, ctx)
-    direct = route(q["question"], as_of, ctx.sales.at(as_of)) if ctx.sales is not None and not flags else None
+    direct = route(q["question"], as_of, ctx.sales.at(as_of)) if ctx.sales is not None else None
     if direct:  # question the rulebook library answers exactly: no LLM call
         final = format_answer(direct["type"], direct["answer"]) or {"type": "abstain"}
         return final, {"id": q["id"], "final": final, "route": "direct", "seconds": round(time.time() - t0, 2)}
     rewritten, corrected = None, q["question"]
-    if ctx.sales is not None and not flags and corrector.available() and unknown_words(q["question"], shop_words(ctx.business)):
+    if ctx.sales is not None and corrector.available() and unknown_words(q["question"], shop_words(ctx.business)):
         # words our tables cannot read: the error-correction model replaces only non-words ('mik' -> 'mình')
         corrected = corrector.correct(normalize_question(q["question"], shop_words(ctx.business)), shop_words(ctx.business))
         fixed = route(corrected, as_of, ctx.sales.at(as_of)) if corrected != q["question"] else None
@@ -88,19 +90,30 @@ def solve(q: dict, ctx: Context, llm, n: int, bank: list[dict], calibrator=None,
             final = format_answer(fixed["type"], fixed["answer"]) or {"type": "abstain"}
             return final, {"id": q["id"], "final": final, "route": "corrected", "corrected": corrected,
                            "seconds": round(time.time() - t0, 2)}
-    if ctx.sales is not None and not flags:  # LLM rewrites the question into a phrasing the library answers
+    if ctx.sales is not None and flags:  # rule flags and no library answer: unanswerable (48/48 right on train)
+        final = {"type": "unanswerable", "reason": ", ".join(flags)}
+        return final, {"id": q["id"], "final": final, "route": "flags", "seconds": round(time.time() - t0, 2)}
+    think = THINK if n >= full_n else 0  # short on time: no reasoning samples
+    if ctx.sales is not None:  # LLM rewrites the question into a phrasing the library answers
         ans, rewritten = answer_by_rewrite(corrected, as_of, ctx.sales.at(as_of), llm, hits,
                                            candidate_seed(q["id"], 99))
-        if ans:
+        if ans and ans["type"] == guess_type(q["question"]):
             final = format_answer(ans["type"], ans["answer"]) or {"type": "abstain"}
+            # one rewrite vote, checked by the code path: dropped when its candidates agree on something else (v17b)
+            _, check = code_path(q, as_of, ctx, llm, n, msgs, flags, hits, None, AGREE_MIN, rewritten, t0,
+                                 gate=False, think=think)
+            win, share = (check["clusters"] or [{}])[0].get("answer"), check["features"]["agree"]
+            if win is not None and share >= AGREE_MIN and final["type"] != "abstain" and len(cluster([win, final])) > 1:
+                final = {"type": "abstain"}
             return final, {"id": q["id"], "final": final, "route": "rewrite", "rewritten": rewritten,
-                           "seconds": round(time.time() - t0, 2)}
-    return code_path(q, as_of, ctx, llm, n, msgs, flags, hits, calibrator, AGREE_MIN, rewritten, t0)
+                           "check": {"answer": win, "agree": share}, "seconds": round(time.time() - t0, 2)}
+    return code_path(q, as_of, ctx, llm, n, msgs, flags, hits, calibrator, AGREE_MIN, rewritten, t0,
+                     gate=False, think=think, think_more=THINK_MORE if think else 0)
 
 
 def code_path(q: dict, as_of: date, ctx: Context, llm, n: int, msgs, flags, hits, calibrator=None,
               agree_min: float = AGREE_MIN, rewritten: str | None = None, t0: float | None = None,
-              gate: bool = True, think: int = 0) -> tuple[dict, dict]:
+              gate: bool = True, think: int = 0, think_more: int = 0) -> tuple[dict, dict]:
     """The LLM writes code against the tables: n candidates, answered only when enough of them agree."""
     t0 = time.time() if t0 is None else t0
     if gate and not flags and not llm_may_answer(q["question"]):  # kinds the code path gets wrong more often than right
@@ -125,6 +138,13 @@ def code_path(q: dict, as_of: date, ctx: Context, llm, n: int, msgs, flags, hits
     feats = features(clusters, len(cands), [c.repairs for c in cands], hits[0].score if hits else 0.0, flags)
     p = calibrator.predict(feats) if calibrator else None
     final = decide(clusters, flags, p, calibrator.tau if calibrator else 0.0, feats["agree"], agree_min if len(cands) >= 3 else 0.0)
+    if think_more and final["type"] == "abstain" and len(clusters) > 1:  # still split: more reasoning votes
+        cands += [attempt(q["question"], as_of, ctx, llm, candidate_seed(q["id"], j), THINK_TEMPERATURE, msgs, think=True)
+                  for j in range(think_more)]
+        clusters = cluster([c.answer for c in cands])
+        feats = features(clusters, len(cands), [c.repairs for c in cands], hits[0].score if hits else 0.0, flags)
+        p = calibrator.predict(feats) if calibrator else None
+        final = decide(clusters, flags, p, calibrator.tau if calibrator else 0.0, feats["agree"], agree_min)
     why = implausible(final, q["question"])  # an answer the question itself rules out (zero, 130% share, 2.5 orders...)
     if why:
         final = {"type": "abstain"}
@@ -171,13 +191,30 @@ def main(data_dir: Path, result_dir: Path, budget_seconds: float, llms: list, n_
                     parallel=workers_per_llm * len(llms))
 
     def job(q):
+        """The guide's log record (id, answer, elapsed_ms, thinking, code, output) on top of the pipeline's own log."""
+        t0 = time.monotonic()
+        trace_reset()
+        final, log = _job(q)
+        log.update(answer=final, elapsed_ms=int((time.monotonic() - t0) * 1000), thinking=TRACE.thinking or None,
+                   code=TRACE.code or None, output=TRACE.output or None)
+        route_q = {"direct": q["question"], "corrected": log.get("corrected"), "rewrite": log.get("rewritten")}
+        if log.get("route") in route_q:  # answered by the packaged library: the function and its actual inputs
+            call = "src/datamate/direct.py::route"
+            log["inputs"] = {"question": route_q[log["route"]], "as_of": q["as_of_date"],
+                             "data_dir": f"/data/data/{q['business_id']}"}
+            log["code"] = [call] + (TRACE.code or []) if log["route"] == "rewrite" else call
+            log["output"] = [final] + (TRACE.output or []) if log["route"] == "rewrite" else final
+        return final, log
+
+    def _job(q):
         n, t0 = budget.next_n(), time.monotonic()
         try:
             if n == 0:
                 return {"type": "abstain"}, {"id": q["id"], "final": {"type": "abstain"}, "error": "time budget exhausted"}
             if q["business_id"] not in ctxs:
                 raise RuntimeError("business failed to load")
-            return solve(q, ctxs[q["business_id"]], server[q["business_id"]], n, bank, calibrator, exclude_own_shop)
+            return solve(q, ctxs[q["business_id"]], server[q["business_id"]], n, bank, calibrator, exclude_own_shop,
+                         full_n=n_candidates)
         except Exception:
             return {"type": "abstain"}, {"id": q["id"], "final": {"type": "abstain"}, "error": traceback.format_exc()[-2000:]}
         finally:
@@ -224,9 +261,9 @@ if __name__ == "__main__":
     cal_path = Path(env("DATAMATE_CALIBRATOR", "calibrator.pkl"))
     main(Path(env("DATAMATE_DATA", "/data")), Path(env("DATAMATE_RESULT", "/result")),
          float(env("DATAMATE_BUDGET_S", str(6 * 3600 - 1800))), [LLM(u, model) for u in urls],
-         int(env("DATAMATE_N", "4")), Path(env("DATAMATE_CACHE", "/tmp/datamate_cache")),
+         int(env("DATAMATE_N", "8")), Path(env("DATAMATE_CACHE", "/tmp/datamate_cache")),
          Path(env("DATAMATE_FEWSHOT", "fewshot/bank.jsonl")),
-         workers_per_llm=int(env("DATAMATE_WORKERS", "2")),  # = concurrent requests each server serves
+         workers_per_llm=int(env("DATAMATE_WORKERS", "32")),  # = concurrent requests each server serves
          calibrator=Calibrator.load(cal_path) if cal_path.exists() else None,
          resume=env("DATAMATE_RESUME", "0") == "1",
          exclude_own_shop=env("DATAMATE_EXCLUDE_OWN_SHOP", "0") == "1")  # train runs only

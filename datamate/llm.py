@@ -1,5 +1,6 @@
 """Client for a local OpenAI-compatible server (llama.cpp on the laptop, vLLM in the container)."""
 import re
+import threading
 import zlib
 
 from openai import OpenAI
@@ -21,6 +22,16 @@ def extract_code(reply: str) -> str | None:
 
 
 THINK_TOKENS = 8192  # reasoning plus the code block
+TRACE = threading.local()  # per question (one worker thread each): reasoning, code run and outputs, for the logs
+
+
+def trace_reset() -> None:
+    TRACE.thinking, TRACE.code, TRACE.output = [], [], []
+
+
+def trace(kind: str, value) -> None:
+    if hasattr(TRACE, kind):
+        getattr(TRACE, kind).append(value)
 
 
 class LLM:
@@ -34,5 +45,10 @@ class LLM:
         r = self.client.chat.completions.create(
             model=self.model, messages=messages, seed=seed, temperature=temperature, top_p=0.95 if temperature else 1.0,
             max_tokens=THINK_TOKENS if think else max_tokens, extra_body={"chat_template_kwargs": {"enable_thinking": think}})
-        text = r.choices[0].message.content or ""
+        msg = r.choices[0].message
+        text = msg.content or ""
+        reasoning = getattr(msg, "reasoning_content", None) or (text.split("</think>")[0].replace("<think>", "").strip()
+                                                                 if think and "</think>" in text else None)
+        if reasoning:
+            trace("thinking", reasoning)  # the guide: reasoning recorded as generated, in call order
         return text.split("</think>")[-1] if think else text  # drafts inside the reasoning are not the answer

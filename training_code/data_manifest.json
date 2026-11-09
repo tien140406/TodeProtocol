@@ -1,0 +1,18 @@
+{
+  "training_performed": false,
+  "note": "No model was trained or fine-tuned. The only generated data is the few-shot bank below, built from the provided TRAIN split only.",
+  "files": [
+    {"path": "/code/training_code/data/bank.jsonl", "also_at": "/code/assets/fewshot/bank.jsonl",
+     "source": "Zalo AI Challenge 2026 DataMate train split (data/train), questions.jsonl + answers.jsonl",
+     "generator": "scripts/build_fewshot.py over our Qwen3.5-9B code-path runs on train; one verified program per question",
+     "records": 162, "businesses": 29, "bytes": 316023, "sha256": "7d5fd2408f5bbb5e38877063e73d750ad1891edc45023ee1640008ec10f65097", "split": "train only"}
+  ],
+  "models": [
+    {"name": "Qwen/Qwen3.5-9B", "url": "https://huggingface.co/Qwen/Qwen3.5-9B",
+     "revision": "c202236235762e1c871ad0ccb60c8ee5ba337b9a", "license": "apache-2.0", "parameters": 9653104368,
+     "inference_path": "/code/models/Qwen3.5-9B"},
+    {"name": "yammdd/vietnamese-error-correction", "url": "https://huggingface.co/yammdd/vietnamese-error-correction",
+     "revision": "4c5a5531e1a0cc2967ac3bd255cf2799ee10d8c1", "license": "mit", "parameters": 395854942,
+     "inference_path": "/code/models/vietnamese-error-correction"}
+  ]
+}

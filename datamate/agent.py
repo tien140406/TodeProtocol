@@ -6,7 +6,7 @@ from pathlib import Path
 
 from datamate.answer_format import format_answer, relabel
 from datamate.linking import EntityHit, link_entities
-from datamate.llm import extract_code
+from datamate.llm import extract_code, trace
 from datamate.loader import Business
 from datamate.prompt import build_messages
 from datamate.qtype import asks_month, guess_type
@@ -68,6 +68,8 @@ def attempt(question: str, as_of: date, ctx: Context, llm, seed: int, temperatur
         else:
             r = run_candidate(code, ctx.pkl, ctx.calendar, as_of)
             raw = (r.type, r.value)
+            trace("code", code)
+            trace("output", {"type": r.type, "value": r.value} if r.ok else {"error": r.error})
             if r.ok:
                 fa = format_answer(relabel(r.type, r.value, expected_type), r.value)
                 if fa is not None and fa["type"] == "date" and len(fa["answer"]) == 10 and asks_month(question):

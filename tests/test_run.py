@@ -37,6 +37,10 @@ def test_run_writes_every_id_and_survives_errors(tmp_path):
     assert rows["q2"]["type"] == "abstain"
     log = json.loads((out / "logs" / "q1.json").read_text(encoding="utf-8"))
     assert log["id"] == "q1" and log["final"]["answer"] == 3500 and "seconds" in log and len(log["candidates"]) == 2
+    # the organizers' guide: id, answer, elapsed_ms, thinking (null without reasoning), code and output when code ran
+    assert log["answer"] == {"type": "number", "answer": 3500}
+    assert isinstance(log["elapsed_ms"], int) and log["thinking"] is None
+    assert "def answer" in log["code"][0] and log["output"][0]["value"] == 3500
 
 
 class FakeClock:
@@ -168,3 +172,29 @@ def test_plain_revenue_question_takes_the_deterministic_path(tmp_path):
     assert rows["q1"] == {"id": "q1", "type": "number", "answer": 3500}  # library, not the model's 7
     assert rows["q2"]["answer"] == 7 and llm.calls == 1  # unrecognized wording still goes to the model
     assert json.loads((tmp_path / "r" / "logs" / "q1.json").read_text(encoding="utf-8"))["route"] == "direct"
+
+
+def test_code_path_adds_reasoning_votes_only_while_split(monkeypatch):
+    from datetime import date
+
+    import datamate.run as run
+    from datamate.agent import Candidate
+
+    plain = iter([1, 2, 1, 2, 1, 2, 1, 2])  # 8 plain candidates split 4/4
+    calls = []
+
+    def fake_attempt(question, as_of, ctx, llm, seed, temperature, msgs, think=False):
+        calls.append(think)
+        v = 1 if think else next(plain)
+        return Candidate("code", {"type": "number", "answer": v}, 0, None, 0.0, None)
+
+    monkeypatch.setattr(run, "attempt", fake_attempt)
+    q = {"id": "q1", "question": "doanh thu tháng 3"}
+    final, log = run.code_path(q, date(2025, 3, 31), None, None, 8, [], [], [], agree_min=0.75, gate=False,
+                               think=0, think_more=8)
+    assert calls.count(True) == 8 and final == {"type": "number", "answer": 1}  # 12/16 agree after reasoning votes
+    calls.clear()
+    plain = iter([5] * 3)
+    final, _ = run.code_path(q, date(2025, 3, 31), None, None, 8, [], [], [], agree_min=0.75, gate=False,
+                             think=0, think_more=8)
+    assert True not in calls and final["answer"] == 5  # unanimous: no reasoning votes
