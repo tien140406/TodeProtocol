@@ -38,6 +38,7 @@ def main() -> None:
     ap.add_argument("--questions", type=Path)
     ap.add_argument("--n", type=int, default=3)
     ap.add_argument("--agree", type=float, default=1.0)
+    ap.add_argument("--ids", type=Path, help="only these question ids (one per line), answered or not in the base")
     ap.add_argument("--think", type=int, default=0, help="extra candidates with thinking on (vote like the others)")
     ap.add_argument("--base-url", default="http://127.0.0.1:8080/v1")
     ap.add_argument("--no-gate", action="store_true", help="also run the kinds the gate skips (to measure them)")
@@ -53,6 +54,7 @@ def main() -> None:
     rulebook = (a.split / "rulebook.md").read_text(encoding="utf-8") if (a.split / "rulebook.md").exists() else ""
     bank = load_bank(Path("fewshot/bank.jsonl"))
     shops, todo = {}, []
+    only = set(a.ids.read_text(encoding="utf-8").split()) if a.ids else None  # --n 0 --think K: extra reasoning votes only
     for q in qs:
         b = q["business_id"]
         if b not in shops:
@@ -60,7 +62,10 @@ def main() -> None:
             d = a.split / "data" / b
             shops[b] = Context(biz, cache_path(d, CACHE), a.split / "calendar.csv", rulebook, sales=s)
         ctx, as_of = shops[b], date.fromisoformat(q["as_of_date"])
-        if rows is not None:
+        if only is not None:
+            if q["id"] in only:
+                todo.append(q)
+        elif rows is not None:
             if base.get(q["id"], {}).get("type") == "abstain":
                 todo.append(q)
         elif ctx.sales is None or route(q["question"], as_of, ctx.sales.at(as_of)) is None:
