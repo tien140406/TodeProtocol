@@ -1,12 +1,9 @@
 # allowlist: only what the image needs (no competition data, results, caches or the laptop GGUF)
 *
-!requirements.txt
 !predict.sh
 !datamate/
 !fewshot/
 !training_code/
 !docker/README.md
 !scripts/build_fewshot.py
-!weights/Qwen3.5-9B/
-!weights/vietnamese-error-correction/
 **/__pycache__
