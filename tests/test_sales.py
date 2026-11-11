@@ -239,3 +239,20 @@ def test_base_units_from_the_catalog_when_lines_have_no_unit():
     prof = {"lines": {"table": "BH", "order_id": "HĐ", "product": "Tên", "product_code": "Mã", "qty": "SL", "amount": "TT"},
             "date": {"table": "BH", "column": "Ngày"}}
     assert Sales({"BH": so, "SP": sp}, prof, AS_OF).base_units() == {"Siro ho": "chai", "Kem bôi": "tuýp"}
+
+
+def test_walk_in_values_dropped_even_when_profile_forgets_them():
+    t = tables()
+    t["So"].loc[t["So"]["Khách"] == "Bình", "Khách"] = "kl"
+    s = Sales(t, {**PROFILE, "customer": {"table": "So", "name": "Khách", "walk_in": []}}, AS_OF)
+    assert "kl" not in set(s.df["customer"].dropna())
+
+
+def test_column_given_product_and_code_roles_still_gets_catalog_names():
+    so = pd.DataFrame({"Mã đơn": ["O1", "O2", "O3"], "Ngày": pd.to_datetime(["2025-03-01"] * 3),
+                       "MaHang": ["SP01", "SP02", "SP01"], "SL": [1, 2, 3], "Tiền": [10, 20, 30]})
+    cat = pd.DataFrame({"MaHang": ["SP01", "SP02"], "TenHang": ["Cà phê", "Trà đào"]})
+    p = {"lines": {"table": "So", "order_id": "Mã đơn", "product": "MaHang", "product_code": "MaHang", "qty": "SL",
+                   "amount": "Tiền"}, "date": {"table": "So", "column": "Ngày"}}
+    s = Sales({"So": so, "Cat": cat}, p, AS_OF)
+    assert set(s.df["product"]) == {"Cà phê", "Trà đào"} and set(s.df["code"]) == {"SP01", "SP02"}

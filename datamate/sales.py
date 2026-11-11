@@ -82,6 +82,9 @@ class Sales:
     def __init__(self, tables: dict[str, pd.DataFrame], profile: dict, as_of: date):
         lp = profile["lines"]
         L = tables[lp["table"]]
+        if lp.get("product") and lp.get("product") == lp.get("product_code"):  # one column given both roles: a code only,
+            profile = {**profile, "lines": {**lp, "product_code": None}}       # so the catalog still supplies names
+            lp = profile["lines"]
         code = lp.get("product_code")
         if code and lp.get("product") and code in L.columns and L[code].notna().sum() >= 20                 and L[code].nunique() > 0.9 * L[code].notna().sum():
             # a serial (IMEI) rather than an item code: items are told apart by their name
@@ -151,8 +154,10 @@ class Sales:
                 profile = self.p = {**profile, "customer": {"table": lp["table"], "name": kc,
                                     "walk_in": [v for v in vals if re.match(WALK_IN, norm_key(v))]}}
                 df["customer"] = self._order_field(lp["table"], kc)
-        walk = {norm_key(w) for w in (profile.get("customer") or {}).get("walk_in") or [] if w}
+        from datamate.readme_profile import WALK_IN
         names = df["customer"].dropna().unique()
+        walk = {norm_key(w) for w in (profile.get("customer") or {}).get("walk_in") or [] if w} \
+            | {norm_key(x) for x in names if re.match(WALK_IN, norm_key(x))}  # 'kl' / 'Khách lẻ' even if the profile forgot
         df["walk_in"] = df["customer"].map({x: not str(x).strip() or norm_key(x) in walk for x in names}).astype(object).fillna(True).astype(bool)
         df.loc[df["walk_in"], "customer"] = None  # walk-in buyers are no customer (§1, §3): never ranked or counted
         cs = profile.get("customer") or {}

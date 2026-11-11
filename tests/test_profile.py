@@ -169,3 +169,40 @@ def test_order_level_goods_value_column_is_the_amount():
     raw = {"lines": {"table": "hd", "order_id": "Mã hóa đơn", "product": None, "qty": None, "amount": None},
            "date": {"table": "hd", "column": "Ngày"}}
     assert normalize_profile(raw, shop({"hd": hd}))["lines"]["amount"] == "Giá trị hàng"
+
+
+def big_biz():
+    n = 10
+    so = pd.DataFrame({"Mã đơn": [f"O{i}" for i in range(n)], "Ngày": pd.to_datetime(["2025-03-01"] * n),
+                       "TT": ["hủy"] + ["xong"] * (n - 1), "Hàng": list("abcdeabcde"), "SL": [1] * n, "SL2": [2] * n,
+                       "Thành tiền": [10] * n})
+    return shop({"So": so})
+
+
+class SeedReplies:
+    """Greedy draft (temperature 0) answers `greedy`, sampled drafts answer `sampled`."""
+    def __init__(self, greedy, sampled):
+        self.greedy, self.sampled = greedy, sampled
+
+    def complete(self, messages, seed, temperature, max_tokens=2048, think=False):
+        p = self.greedy if temperature == 0 else self.sampled
+        return "```json\n" + json.dumps(p, ensure_ascii=False) + "\n```"
+
+
+def test_drafts_vote_for_the_commonest_usable_profile():
+    from datetime import date
+    from datamate.profile import draft_profiles
+    other = json.loads(json.dumps(GOOD)); other["lines"]["qty"] = "SL2"
+    prof, probs = draft_profiles(big_biz(), SeedReplies(GOOD, other), date(2025, 3, 31))
+    assert probs == [] and prof["lines"]["qty"] == "SL2"  # 4 sampled drafts outvote the greedy one
+    prof, _ = draft_profiles(big_biz(), SeedReplies(GOOD, GOOD), date(2025, 3, 31))
+    assert prof["lines"]["qty"] == "SL"
+
+
+def test_notes_column_becomes_status_when_the_model_leaves_it_out():
+    from datamate.profile import normalize_profile
+    so = pd.DataFrame({"STT": [1, 2, 3], "Ngày": pd.to_datetime(["2025-03-01"] * 3), "Hàng": ["a", "b", "c"],
+                       "Thành tiền": [1, 2, 3], "Ghi chú": ["khách mang trả", "kiểm tra lại", None]})
+    p = normalize_profile({"lines": {"table": "So", "order_id": "STT", "product": "Hàng", "amount": "Thành tiền"},
+                           "date": {"table": "So", "column": "Ngày"}, "status": None}, shop({"So": so}))
+    assert p["status"]["column"] == "Ghi chú" and p["status"]["returned"] == ["khách mang trả"]

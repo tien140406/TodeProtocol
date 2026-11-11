@@ -99,7 +99,7 @@ def validate_profile(p: dict, b: Business) -> list[str]:
     if st:
         s = _col(b, st.get("table"), st.get("column"), "status", [])
         if s is not None:
-            mapped = {norm_key(v) for c in CATEGORIES for v in st.get(c, [])}
+            mapped = {norm_key(v) for c in CATEGORIES for v in st.get(c) or []}
             left = [v for v in s.dropna().astype(str).unique() if norm_key(v) not in mapped]
             if re.search(r"ghi chu|note|dien giai|mo ta", norm_key(st.get("column"))):
                 # a free-text notes column: unclassified notes count as completed, unless they read like a status
@@ -179,7 +179,11 @@ def normalize_profile(p: dict, b: Business) -> dict:
                  for c in [_named(b.tables[tb].df, _STATUS_NAMES)] if c]
         if len(found) == 1:  # values left unclassified are fed back to the model by the validator
             p["status"] = {"table": found[0][0], "column": found[0][1],
-                           **{c: st.get(c, []) for c in ("cancelled", "returned", "shipping", "completed")}}
+                           **{c: st.get(c) or [] for c in ("cancelled", "returned", "shipping", "completed")}}
+    if not p.get("status"):  # flat ledgers note returns in a free-text column ('khách mang trả'): it is the status
+        notes = _notes_status(b, [lp.get("table"), (p.get("orders") or {}).get("table")])
+        if notes:
+            p["status"] = notes
     if not p.get("payment"):  # the model often leaves payment out; a payment-method column by name fills it
         order_tables = [lp.get("table"), (p.get("orders") or {}).get("table")]
         found = [(tb, c) for tb in order_tables if tb in b.tables
@@ -206,6 +210,28 @@ _AMOUNT_NAMES = ("tien hang", "tong tien hang", "gia tri hang", "tien ban", "tha
 _PAYMENT_NAMES = ("phuong thuc thanh toan", "hinh thuc thanh toan", "tra bang", "httt", "pttt", "thanh toan bang",
                   "hinh thuc tt", "phuong thuc tt", "payment", "kieu thanh toan")
 _STATUS_NAMES = ("trang thai", "tinh trang", "status", "trang thai don", "trang thai don hang", "tinh trang don")
+
+
+_NOTE_COL = r"ghi chu|note|dien giai|mo ta"
+_NOTE_RETURNED = r"tra hang|(?<!kiem )tra lai|(khach|da) (mang )?tra\b|hoan (tien|hang)|doi tra"
+_NOTE_CANCELLED = r"\bhuy\b|cancel|bom hang|khong (nhan|giao duoc)|giao that bai"
+
+
+def _notes_status(b: Business, tables: list) -> dict | None:
+    """A notes column whose remarks say 'returned' / 'cancelled', as a status spec (other remarks count as completed)."""
+    for tb in tables:
+        if tb not in b.tables:
+            continue
+        df = b.tables[tb].df
+        for c in df.columns:
+            if not re.search(_NOTE_COL, norm_key(c)):
+                continue
+            vals = [v for v in df[c].dropna().astype(str).unique()]
+            ret = [v for v in vals if re.search(_NOTE_RETURNED, norm_key(v))]
+            can = [v for v in vals if re.search(_NOTE_CANCELLED, norm_key(v)) and v not in ret]
+            if ret or can:
+                return {"table": tb, "column": c, "cancelled": can, "returned": ret, "shipping": [], "completed": []}
+    return None
 
 
 def _colname(c) -> str:
@@ -242,12 +268,47 @@ def _extract_json(reply: str) -> dict | None:
         return None
 
 
-def build_profile(b: Business, llm, seed: int = 0) -> tuple[dict | None, list[str]]:
+DRAFTS = 5            # 1 greedy + 4 sampled profile drafts; the commonest usable one wins
+DRAFT_TEMPERATURE = 0.7
+
+
+def _vote_key(p: dict) -> str:
+    """The roles that change answers; drafts agreeing on them are the same profile."""
+    lp = p.get("lines") or {}
+    st = p.get("status") or {}
+    cu = p.get("customer") or {}
+    return json.dumps([lp.get(k) for k in ("table", "order_id", "product", "product_code", "qty", "base_qty", "amount")]
+                      + [(p.get("date") or {}).get("column"), st.get("column"),
+                         sorted(map(str, st.get("cancelled", []))), sorted(map(str, st.get("returned", []))),
+                         cu.get("name"), (p.get("returns") or {}).get("table")], ensure_ascii=False)
+
+
+def draft_profiles(b: Business, llm, as_of: date, n: int = DRAFTS) -> tuple[dict | None, list[str]]:
+    """n drafts (greedy first); among those the validator and the data audit accept, the commonest by _vote_key
+    (ties: the earliest, so the greedy draft). None usable: the greedy draft and its problems."""
+    drafts, usable = [], []
+    for i in range(n):
+        try:  # one malformed draft (a null where a list belongs) must not cost the shop its profile
+            prof, probs = build_profile(b, llm, seed=1000 * i, temperature=0.0 if i == 0 else DRAFT_TEMPERATURE)
+            s = repair(prof, b, as_of) if prof and not probs else None
+        except Exception as e:  # noqa: BLE001
+            prof, probs, s = None, [f"{type(e).__name__}: {e}"], None
+        drafts.append((prof, probs))
+        if s is not None and s[0] is not None:
+            usable.append(s[1])
+    if not usable:
+        return drafts[0]
+    keys = [_vote_key(p) for p in usable]
+    best = max(range(len(usable)), key=lambda i: (keys.count(keys[i]), -i))
+    return usable[best], []
+
+
+def build_profile(b: Business, llm, seed: int = 0, temperature: float = 0.0) -> tuple[dict | None, list[str]]:
     msgs = [{"role": "system", "content": INSTRUCTIONS},
             {"role": "user", "content": f"# README\n{b.readme.strip()}\n\n# Các bảng\n{schema_summary(b)}"}]
     best, best_probs = None, ["không đọc được JSON"]
     for r in range(MAX_ROUNDS):
-        reply = llm.complete(msgs, seed=seed + r, temperature=0.0, max_tokens=3000)
+        reply = llm.complete(msgs, seed=seed + r, temperature=temperature, max_tokens=3000)
         prof = _extract_json(reply)
         prof = normalize_profile(prof, b) if prof else None
         probs = validate_profile(prof, b) if prof else ["không đọc được JSON hồ sơ"]
@@ -278,7 +339,7 @@ def shop_sales(b: Business, llm, cache_file: Path, as_of: date) -> tuple[Sales |
     else:
         prof, probs, source = _readme_first(b, as_of), [], "readme"
         if prof is None:  # README outside the known vocabulary, or its profile does not hold: ask the model
-            (prof, probs), source = build_profile(b, llm), "llm"
+            (prof, probs), source = draft_profiles(b, llm, as_of), "llm"
         cache_file.parent.mkdir(parents=True, exist_ok=True)
         cache_file.write_text(json.dumps({"profile": prof, "problems": probs, "source": source}, ensure_ascii=False),
                               encoding="utf-8")
