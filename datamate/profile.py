@@ -14,6 +14,7 @@ from datamate.readme_profile import debt_columns, non_goods, readme_profile, uni
 from datamate.sales import CATEGORIES, Sales
 
 MAX_ROUNDS = 3
+PROFILE_ROWS = int(__import__("os").environ.get("DATAMATE_PROFILE_ROWS", "3"))  # sample rows per table shown to the model
 JOIN_MIN = 0.9
 RETURNS_MAX = 0.3
 
@@ -315,7 +316,7 @@ def draft_profiles(b: Business, llm, as_of: date, n: int = DRAFTS) -> tuple[dict
 
 def build_profile(b: Business, llm, seed: int = 0, temperature: float = 0.0) -> tuple[dict | None, list[str]]:
     msgs = [{"role": "system", "content": INSTRUCTIONS},
-            {"role": "user", "content": f"# README\n{b.readme.strip()}\n\n# Các bảng\n{schema_summary(b)}"}]
+            {"role": "user", "content": f"# README\n{b.readme.strip()}\n\n# Các bảng\n{schema_summary(b, PROFILE_ROWS)}"}]
     best, best_probs = None, ["không đọc được JSON"]
     for r in range(MAX_ROUNDS):
         reply = llm.complete(msgs, seed=seed + r, temperature=temperature, max_tokens=3000)

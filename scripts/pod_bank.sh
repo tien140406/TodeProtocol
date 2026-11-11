@@ -11,6 +11,9 @@ CUDA_VISIBLE_DEVICES=0 python3 -m vllm.entrypoints.openai.api_server --model $M/
   --max-num-batched-tokens 8192 --enable-prefix-caching --attention-backend TRITON_ATTN > /workspace/vllm_bank.log 2>&1 &
 trap 'kill $(jobs -p) 2>/dev/null || true' EXIT
 until curl -sf http://127.0.0.1:8000/health > /dev/null; do sleep 5; done
+# how well the model drafts profiles for shops whose README gives the right one (3 vs 10 sample rows shown)
+python3 scripts/draft_profiles.py data/train /workspace/drafts_rows3.jsonl --force --base-url http://127.0.0.1:8000/v1 --workers 8 > /workspace/drafts_rows3.txt 2>&1 || true
+DATAMATE_PROFILE_ROWS=10 python3 scripts/draft_profiles.py data/train /workspace/drafts_rows10.jsonl --force --base-url http://127.0.0.1:8000/v1 --workers 8 > /workspace/drafts_rows10.txt 2>&1 || true
 python3 scripts/bank_from_train.py data/train /workspace/bank_bf16.jsonl --workers 48 --n 3
 cp fewshot/bank.jsonl /workspace/bank_old.jsonl
 python3 scripts/bank_from_train.py --merge /workspace/bank_old.jsonl /workspace/bank_bf16.jsonl > /workspace/bank_new.jsonl
