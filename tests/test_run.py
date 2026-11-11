@@ -198,3 +198,24 @@ def test_code_path_adds_reasoning_votes_only_while_split(monkeypatch):
     final, _ = run.code_path(q, date(2025, 3, 31), None, None, 8, [], [], [], agree_min=0.75, gate=False,
                              think=0, think_more=8)
     assert True not in calls and final["answer"] == 5  # unanimous: no reasoning votes
+
+
+def test_reasoning_rounds_stop_once_the_vote_settles(monkeypatch):
+    from datetime import date
+
+    import datamate.run as run
+    from datamate.agent import Candidate
+
+    monkeypatch.setattr(run, "THINK_ROUNDS", 4)
+    plain = iter([1, 2] * 4)
+    think_votes = iter([3, 4, 3, 4] + [1] * 8)  # rounds 1-2 stay split, round 3 settles on 1 (12/20), round 4 never runs
+    calls = []
+
+    def fake_attempt(question, as_of, ctx, llm, seed, temperature, msgs, think=False):
+        calls.append(think)
+        return Candidate("code", {"type": "number", "answer": next(think_votes) if think else next(plain)}, 0, None, 0.0, None)
+
+    monkeypatch.setattr(run, "attempt", fake_attempt)
+    final, _ = run.code_path({"id": "q1", "question": "doanh thu"}, date(2025, 3, 31), None, None, 8, [], [], [],
+                             agree_min=0.6, gate=False, think=0, think_more=4)
+    assert calls.count(True) == 12 and final["answer"] == 1

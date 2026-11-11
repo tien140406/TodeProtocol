@@ -35,6 +35,7 @@ THINK_TEMPERATURE = 0.6  # Qwen's setting for thinking mode
 AGREE_MIN = float(os.environ.get("DATAMATE_AGREE_MIN", "0.75"))  # public: 75-89% answers ~2/3 right, 50-74% lose
 THINK = int(os.environ.get("DATAMATE_THINK", "4"))  # thinking candidates on a split vote (v16 0.658 vs 0.650 without)
 THINK_MORE = int(os.environ.get("DATAMATE_THINK_MORE", "4"))  # more when still split and abstaining (v17b)
+THINK_ROUNDS = int(os.environ.get("DATAMATE_THINK_ROUNDS", "1"))  # rounds of THINK_MORE while still split (spare time)
 ADAPTIVE_FIRST = 3
 RESERVE_S = 600  # stop starting questions 10 min before the deadline
 
@@ -138,9 +139,11 @@ def code_path(q: dict, as_of: date, ctx: Context, llm, n: int, msgs, flags, hits
     feats = features(clusters, len(cands), [c.repairs for c in cands], hits[0].score if hits else 0.0, flags)
     p = calibrator.predict(feats) if calibrator else None
     final = decide(clusters, flags, p, calibrator.tau if calibrator else 0.0, feats["agree"], agree_min if len(cands) >= 3 else 0.0)
-    if think_more and final["type"] == "abstain" and len(clusters) > 1:  # still split: more reasoning votes
-        cands += [attempt(q["question"], as_of, ctx, llm, candidate_seed(q["id"], j), THINK_TEMPERATURE, msgs, think=True)
-                  for j in range(think_more)]
+    for r in range(THINK_ROUNDS if think_more else 0):  # still split and abstaining: more reasoning votes, round by round
+        if final["type"] != "abstain" or len(clusters) <= 1:
+            break
+        cands += [attempt(q["question"], as_of, ctx, llm, candidate_seed(q["id"], 100 * r + j), THINK_TEMPERATURE, msgs,
+                          think=True) for j in range(think_more)]
         clusters = cluster([c.answer for c in cands])
         feats = features(clusters, len(cands), [c.repairs for c in cands], hits[0].score if hits else 0.0, flags)
         p = calibrator.predict(feats) if calibrator else None
