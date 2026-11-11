@@ -21,8 +21,8 @@ if [ "$(nvidia-smi -L | wc -l)" = 1 ]; then  # 1-GPU pod: one server takes every
   grep -c 8001 /code/predict.sh || true
 fi
 # public has 1000 questions vs ~500 private: no watchdog trimming here; scorer time is projected from the measured rate
-sed -i 's/6 \* 3600/24 * 3600/' /code/predict.sh
-ln -sfn "$PWD/data/public_test" /data
+sed -i "s/6 \* 3600/${BUDGET_H:-24} * 3600/" /code/predict.sh  # BUDGET_H: let the watchdog end a run early
+ln -sfn "$(realpath "${SPLIT:-data/public_test}")" /data  # SPLIT: another split dir (noisy train)
 rm -rf /tmp/datamate_cache /result && mkdir -p /workspace/out && ln -sfn /workspace/out/$RUN /result
 mkdir -p /workspace/out/$RUN
 export HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 VLLM_NO_USAGE_STATS=1 PYTHONHASHSEED=0 TOKENIZERS_PARALLELISM=false \
