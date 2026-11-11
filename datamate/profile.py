@@ -192,6 +192,12 @@ def normalize_profile(p: dict, b: Business) -> dict:
         if len(found) == 1:
             p["payment"] = {"table": found[0][0], "column": found[0][1]}
     ret = p.get("returns") or {}
+    oid = lp.get("order_id")
+    if not ret.get("table") and oid:  # a table with the lines' order id and a 'Số lượng trả' column records the returns
+        found = [(k, c) for k, t in b.tables.items() if k != lp.get("table") and oid in t.df.columns
+                 for c in t.df.columns if re.search(r"\b(so luong|sl) tra\b", norm_key(c))]
+        if len(found) == 1:
+            ret = p["returns"] = {**ret, "table": found[0][0], "order_id": oid, "qty": found[0][1]}
     if ret.get("table") in b.tables and not ret.get("qty"):  # 'Số lượng trả' column: the table lists every line
         ret["qty"] = next((c for c in b.tables[ret["table"]].df.columns
                            if re.search(r"\b(so luong|sl) tra\b", norm_key(c))), None)

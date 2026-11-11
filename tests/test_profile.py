@@ -215,3 +215,13 @@ def test_normalize_fills_a_forgotten_customer_column_by_name():
     p = normalize_profile({"lines": {"table": "So", "order_id": "Mã đơn", "amount": "Thành tiền"},
                            "date": {"table": "So", "column": "Ngày"}}, shop({"So": so}))
     assert p["customer"] == {"table": "So", "name": "Mã KH", "walk_in": ["kl"]}
+
+
+def test_normalize_finds_the_returns_table_by_its_returned_qty_column():
+    from datamate.profile import normalize_profile
+    so = pd.DataFrame({"Mã đơn": ["O1", "O2"], "Ngày": pd.to_datetime(["2025-03-01"] * 2), "Thành tiền": [1, 2]})
+    lo = pd.DataFrame({"Mã đơn": ["O1", "O2"], "Số lượng": [1, 1], "Số lượng trả": [0, 1]})
+    p = normalize_profile({"lines": {"table": "So", "order_id": "Mã đơn", "amount": "Thành tiền"},
+                           "date": {"table": "So", "column": "Ngày"}, "returns": {"negative_qty": False, "table": None}},
+                          shop({"So": so, "Lo": lo}))
+    assert p["returns"] == {"negative_qty": False, "table": "Lo", "order_id": "Mã đơn", "qty": "Số lượng trả"}
