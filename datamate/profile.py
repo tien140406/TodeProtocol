@@ -184,6 +184,14 @@ def normalize_profile(p: dict, b: Business) -> dict:
         notes = _notes_status(b, [lp.get("table"), (p.get("orders") or {}).get("table")])
         if notes:
             p["status"] = notes
+    if not p.get("customer"):  # a forgotten buyer column makes every debt / customer count 0: fill it by name
+        order_tables = [(p.get("orders") or {}).get("table"), lp.get("table")]
+        found = [(tb, c) for tb in order_tables if tb in b.tables for c in [_named(b.tables[tb].df, _CUSTOMER_NAMES)] if c]
+        if found:
+            from datamate.readme_profile import WALK_IN
+            tb, c = found[0]
+            vals = b.tables[tb].df[c].dropna().astype(str).unique()
+            p["customer"] = {"table": tb, "name": c, "walk_in": [v for v in vals if re.match(WALK_IN, norm_key(v))]}
     if not p.get("payment"):  # the model often leaves payment out; a payment-method column by name fills it
         order_tables = [lp.get("table"), (p.get("orders") or {}).get("table")]
         found = [(tb, c) for tb in order_tables if tb in b.tables
@@ -209,6 +217,8 @@ def normalize_profile(p: dict, b: Business) -> dict:
 _AMOUNT_NAMES = ("tien hang", "tong tien hang", "gia tri hang", "tien ban", "thanh tien", "doanh thu")
 _PAYMENT_NAMES = ("phuong thuc thanh toan", "hinh thuc thanh toan", "tra bang", "httt", "pttt", "thanh toan bang",
                   "hinh thuc tt", "phuong thuc tt", "payment", "kieu thanh toan")
+_CUSTOMER_NAMES = ("ma kh", "ma khach hang", "ma khach", "khach hang", "ten khach hang", "ten khach", "khach",
+                   "ten kh", "customer", "khach hang ten")
 _STATUS_NAMES = ("trang thai", "tinh trang", "status", "trang thai don", "trang thai don hang", "tinh trang don")
 
 

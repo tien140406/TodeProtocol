@@ -13,7 +13,7 @@ _MONTH = re.compile(r"thang (\d{1,2})\b")
 _QUARTER_Y = re.compile(rf"quy (\d){_SEP}(\d{{4}})")
 _QUARTER = re.compile(r"quy (\d)\b")
 _DAY = re.compile(r"\b(\d{1,2})/(\d{1,2})/(\d{4})\b")
-_PREV_MONTH = re.compile(r"(so voi|so vs|so) thang (lien )?truoc|thang truoc")
+_PREV_MONTH = re.compile(r"(so voi|so vs|so) thang (lien )?(truoc|trc)|thang truoc")
 _SAME_LAST_YEAR = re.compile(r"cung ky nam (ngoai|truoc)")
 
 _SUBJECTIVE = re.compile(r"tan tam|lanh nghe|tay nghe|le phep|chu dao|quy men|hay khen|\bkhen\b|than thien"
@@ -159,6 +159,14 @@ _DATA_CAPS = {
     "staff": (r"nhan vien|thu ngan|nguoi ban\b", lambda s: not s.df["staff"].notna().any()),
     "channel": (r"kenh ban|ban qua|qua (zalo|facebook|shopee|tiktok|dien thoai)|tai quay|\bonline\b",
                 lambda s: not s.df["channel"].notna().any()),
+    # train: shops that only record walk-in sales, or keep no stock / purchase / debt book, have these unanswerable
+    "customer": (r"\bkhach (hang )?nao\b|\bai la khach|(so|bao nhieu|bnhiu|bn|may|dem so) khach\b|khach (da )?mua (tu|it nhat|tren|>=|≥|\d)"
+                 r"|khach mua (nhieu|it) (don|lan)|% (so )?khach",
+                 lambda s: not s.df["customer"].notna().any()),
+    "stock": (r"ton kho|con ton|trong kho|\bkho con\b|ton cuoi", lambda s: s.stock is None and s.lots is None),
+    "import": (r"nhap hang|nhap vao|gia nhap|tien nhap|phieu nhap|nha cung cap|\bnhap\b.*binh quan",
+               lambda s: s.imports is None and s.lots is None),
+    "debt": (r"con no|cong no|ghi no|tra no|thu no|mua chiu", lambda s: s.debt is None),
 }
 
 

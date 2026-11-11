@@ -206,3 +206,12 @@ def test_notes_column_becomes_status_when_the_model_leaves_it_out():
     p = normalize_profile({"lines": {"table": "So", "order_id": "STT", "product": "Hàng", "amount": "Thành tiền"},
                            "date": {"table": "So", "column": "Ngày"}, "status": None}, shop({"So": so}))
     assert p["status"]["column"] == "Ghi chú" and p["status"]["returned"] == ["khách mang trả"]
+
+
+def test_normalize_fills_a_forgotten_customer_column_by_name():
+    from datamate.profile import normalize_profile
+    so = pd.DataFrame({"Mã đơn": ["O1", "O2"], "Ngày": pd.to_datetime(["2025-03-01"] * 2), "Mã KH": ["KH1", "kl"],
+                       "Thành tiền": [1, 2]})
+    p = normalize_profile({"lines": {"table": "So", "order_id": "Mã đơn", "amount": "Thành tiền"},
+                           "date": {"table": "So", "column": "Ngày"}}, shop({"So": so}))
+    assert p["customer"] == {"table": "So", "name": "Mã KH", "walk_in": ["kl"]}
