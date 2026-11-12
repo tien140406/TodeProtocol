@@ -354,7 +354,9 @@ def shop_sales(b: Business, llm, cache_file: Path, as_of: date) -> tuple[Sales |
         saved = json.loads(cache_file.read_text(encoding="utf-8"))
         prof, probs = saved["profile"], saved["problems"]
     else:
-        prof, probs, source = _readme_first(b, as_of), [], "readme"
+        # DATAMATE_NO_README=1 (dev only): draft every profile with the model, as for a shop whose README is unfamiliar
+        prof = None if __import__("os").environ.get("DATAMATE_NO_README") == "1" else _readme_first(b, as_of)
+        probs, source = [], "readme"
         if prof is None:  # README outside the known vocabulary, or its profile does not hold: ask the model
             (prof, probs), source = draft_profiles(b, llm, as_of), "llm"
         cache_file.parent.mkdir(parents=True, exist_ok=True)
