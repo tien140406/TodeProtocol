@@ -20,7 +20,7 @@ M=/code/models
   kill $V; wait $V 2>/dev/null || true
 )
 cp fewshot/bank.jsonl /workspace/bank_c.jsonl
-python3 scripts/bank_from_train.py --merge /workspace/bank_c.jsonl /workspace/bank_hard.jsonl > /workspace/bank_d.jsonl
+PYTHONPATH=$PWD python3 scripts/bank_from_train.py --merge /workspace/bank_c.jsonl /workspace/bank_hard.jsonl > /workspace/bank_d.jsonl
 cp /workspace/bank_d.jsonl fewshot/bank.jsonl && wc -l fewshot/bank.jsonl
 bash scripts/pod_image.sh runD   # C + context/OOM fixes + hard-question examples
 echo POD_D_DONE
