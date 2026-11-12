@@ -32,6 +32,9 @@ from datamate.vote import cluster, decide, features, implausible
 
 SAMPLE_TEMPERATURE = 0.7
 FEWSHOT_K = int(os.environ.get("DATAMATE_FEWSHOT_K", "3"))  # worked examples per prompt
+# prompt size the 32768-token context still leaves repair rounds for: ~23.5k tokens at 0.38 token/char (the densest
+# public shop); public prompts with 3 examples stay below it (max 60.2k chars)
+PROMPT_CHARS = int(os.environ.get("DATAMATE_PROMPT_CHARS", "62000"))
 THINK_TEMPERATURE = 0.6  # Qwen's setting for thinking mode
 AGREE_MIN = float(os.environ.get("DATAMATE_AGREE_MIN", "0.75"))  # public: 75-89% answers ~2/3 right, 50-74% lose
 THINK = int(os.environ.get("DATAMATE_THINK", "8"))  # thinking candidates on a split vote (v16 0.658 vs 0.650 without)
@@ -79,6 +82,10 @@ def solve(q: dict, ctx: Context, llm, n: int, bank: list[dict], calibrator=None,
     shots = select_fewshots(q["question"], bank, FEWSHOT_K, exclude_business=q["business_id"] if exclude_own_shop else None)
     ctx = dataclasses.replace(ctx, fewshots=shots)
     msgs, flags, hits = prepare(q["question"], as_of, ctx)
+    while shots and sum(len(m["content"]) for m in msgs) > PROMPT_CHARS:  # a longer rulebook or a bigger shop than seen:
+        shots = shots[:-1]                                                # examples go first, the nearest one last
+        ctx = dataclasses.replace(ctx, fewshots=shots)
+        msgs, flags, hits = prepare(q["question"], as_of, ctx)
     direct = route(q["question"], as_of, ctx.sales.at(as_of)) if ctx.sales is not None else None
     if direct:  # question the rulebook library answers exactly: no LLM call
         final = format_answer(direct["type"], direct["answer"]) or {"type": "abstain"}

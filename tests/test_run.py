@@ -219,3 +219,19 @@ def test_reasoning_rounds_stop_once_the_vote_settles(monkeypatch):
     final, _ = run.code_path({"id": "q1", "question": "doanh thu"}, date(2025, 3, 31), None, None, 8, [], [], [],
                              agree_min=0.6, gate=False, think=0, think_more=4)
     assert calls.count(True) == 12 and final["answer"] == 1
+
+
+def test_examples_are_dropped_when_the_prompt_would_not_fit(tmp_path, monkeypatch):
+    import datamate.run as run
+    bank = tmp_path / "bank.jsonl"
+    bank.write_text("".join(json.dumps({"business_id": "x", "question_norm": f"tổng tiền {i}", "code": "EXAMPLE-CODE " * 50,
+                                        "type": "number"}) + "\n" for i in range(3)), encoding="utf-8")
+    split = make_split(tmp_path)
+    llm = SeedLLM(disagree=False)
+    main(split, tmp_path / "r", 3600, [llm], 1, tmp_path / "c", fewshot_path=bank)
+    full = max(len(p) for p in llm.prompts)
+    assert any(p.count("EXAMPLE-CODE") >= 150 for p in llm.prompts)
+    monkeypatch.setattr(run, "PROMPT_CHARS", 0)
+    llm2 = SeedLLM(disagree=False)
+    main(split, tmp_path / "r2", 3600, [llm2], 1, tmp_path / "c", fewshot_path=bank)
+    assert all("EXAMPLE-CODE" not in p for p in llm2.prompts) and max(len(p) for p in llm2.prompts) < full
