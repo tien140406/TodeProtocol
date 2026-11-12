@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Run D on a fresh pod: hard train questions again with reasoning votes (bank), then public with 5 examples per prompt.
+# Runs D and E on a fresh pod: hard train questions again with reasoning votes (bank), public with it (D),
+# then public with 5 examples per prompt (E).
 # Needs data/train, data/public_test, fewshot/bank.jsonl (merged) and result/bank_bf16.jsonl. usage: bash scripts/pod_d.sh
 set -euo pipefail
 export PATH=/workspace/venv/bin:$PATH
@@ -21,5 +22,7 @@ M=/code/models
 cp fewshot/bank.jsonl /workspace/bank_c.jsonl
 python3 scripts/bank_from_train.py --merge /workspace/bank_c.jsonl /workspace/bank_hard.jsonl > /workspace/bank_d.jsonl
 cp /workspace/bank_d.jsonl fewshot/bank.jsonl && wc -l fewshot/bank.jsonl
-DATAMATE_FEWSHOT_K=5 bash scripts/pod_image.sh runD
+bash scripts/pod_image.sh runD   # C + context/OOM fixes + hard-question examples
 echo POD_D_DONE
+DATAMATE_FEWSHOT_K=5 bash scripts/pod_image.sh runE   # D with 5 examples per prompt
+echo POD_E_DONE

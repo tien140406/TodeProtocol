@@ -60,8 +60,22 @@ def attempt(question: str, as_of: date, ctx: Context, llm, seed: int, temperatur
     expected_type = expected_type or guess_type(question)
     code, error, raw = None, None, None
     zero = None  # a valid 0 kept while the model re-checks it once
+    base = len(msgs)
     for round_ in range(MAX_REPAIRS + 1):
-        reply = llm.complete(msgs, seed=seed + round_, temperature=temperature, **({"think": True} if think else {}))
+        kw = {"think": True} if think else {}
+        try:
+            reply = llm.complete(msgs, seed=seed + round_, temperature=temperature, **kw)
+        except Exception as e:  # noqa: BLE001 - the repair dialogue outgrew the context (run C: 14 questions lost to it)
+            if len(msgs) == base:
+                raise  # the first request failed: the server or the prompt itself, not this candidate's dialogue
+            error = f"LLM: {type(e).__name__}: {str(e)[:200]}"
+            if len(msgs) <= base + 2:
+                break  # this candidate ends, the question goes on
+            msgs = msgs[:base] + msgs[-2:]  # keep only the last failed program and its feedback, once
+            try:
+                reply = llm.complete(msgs, seed=seed + round_, temperature=temperature, **kw)
+            except Exception:  # noqa: BLE001
+                break
         code = extract_code(reply)
         if code is None:
             error = "Không thấy khối ```python chứa def answer(tables, periods, as_of)."
