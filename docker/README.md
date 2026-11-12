@@ -19,8 +19,8 @@ Temporary files go to `/tmp/datamate_cache`. Fully offline.
    the code path (6) agrees on a different answer with at least 75% of its candidates.
 6. **Code path** (`agent.py`, `run.py`, `sandbox.py`): the LLM writes a pandas `answer(tables, periods, as_of)`
    function; 8 candidates (1 greedy + 7 sampled with fixed seeds), up to 2 repair rounds on errors, run in a
-   subprocess sandbox with a timeout. When the vote is split, 4 reasoning (thinking) candidates are added, and 4 more
-   if it stays split. The answer is given only when at least 75% of the candidates agree and it is plausible
+   subprocess sandbox with a timeout. When the vote is split, 8 reasoning (thinking) candidates are added, then up to
+   3 rounds of 4 more while it stays split. The answer is given only when at least 75% of the candidates agree and it is plausible
    (`vote.py`), otherwise the question is abstained.
 7. A time watchdog lowers the number of candidates when the 6-hour budget runs short and abstains on what is left.
 
@@ -38,7 +38,7 @@ Original weights, no fine-tuning. Weights in `/code/models/`.
 
 ## Data
 Only the provided train split was used during development; public and private test data were never used for
-training. The few-shot bank (`/code/assets/fewshot/bank.jsonl`, 162 train examples) is the only generated data; see
+training. The few-shot bank (`/code/assets/fewshot/bank.jsonl`, 2628 train examples) is the only generated data; see
 `/code/training_code/README.md` and `data_manifest.json`. No model training was performed.
 
 ## Logs

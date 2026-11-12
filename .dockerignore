@@ -6,4 +6,5 @@
 !training_code/
 !docker/README.md
 !scripts/build_fewshot.py
+!scripts/bank_from_train.py
 **/__pycache__

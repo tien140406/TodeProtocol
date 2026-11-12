@@ -31,11 +31,12 @@ from datamate.profile import shop_sales
 from datamate.vote import cluster, decide, features, implausible
 
 SAMPLE_TEMPERATURE = 0.7
+FEWSHOT_K = int(os.environ.get("DATAMATE_FEWSHOT_K", "3"))  # worked examples per prompt
 THINK_TEMPERATURE = 0.6  # Qwen's setting for thinking mode
 AGREE_MIN = float(os.environ.get("DATAMATE_AGREE_MIN", "0.75"))  # public: 75-89% answers ~2/3 right, 50-74% lose
-THINK = int(os.environ.get("DATAMATE_THINK", "4"))  # thinking candidates on a split vote (v16 0.658 vs 0.650 without)
+THINK = int(os.environ.get("DATAMATE_THINK", "8"))  # thinking candidates on a split vote (v16 0.658 vs 0.650 without)
 THINK_MORE = int(os.environ.get("DATAMATE_THINK_MORE", "4"))  # more when still split and abstaining (v17b)
-THINK_ROUNDS = int(os.environ.get("DATAMATE_THINK_ROUNDS", "1"))  # rounds of THINK_MORE while still split (spare time)
+THINK_ROUNDS = int(os.environ.get("DATAMATE_THINK_ROUNDS", "3"))  # rounds of THINK_MORE while still split (public: 8/3 0.696 vs 4/1 0.693)
 ADAPTIVE_FIRST = 3
 RESERVE_S = 600  # stop starting questions 10 min before the deadline
 
@@ -75,7 +76,7 @@ def solve(q: dict, ctx: Context, llm, n: int, bank: list[dict], calibrator=None,
           exclude_own_shop: bool = False, full_n: int = 8) -> tuple[dict, dict]:
     t0 = time.time()
     as_of = date.fromisoformat(q["as_of_date"])
-    shots = select_fewshots(q["question"], bank, exclude_business=q["business_id"] if exclude_own_shop else None)
+    shots = select_fewshots(q["question"], bank, FEWSHOT_K, exclude_business=q["business_id"] if exclude_own_shop else None)
     ctx = dataclasses.replace(ctx, fewshots=shots)
     msgs, flags, hits = prepare(q["question"], as_of, ctx)
     direct = route(q["question"], as_of, ctx.sales.at(as_of)) if ctx.sales is not None else None

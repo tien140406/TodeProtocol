@@ -2,7 +2,7 @@
 
 **No model was trained or fine-tuned.** Both models run with their original public weights (see `/code/README.md`).
 
-The only generated data is the few-shot bank `data/bank.jsonl` (162 examples, 29 train businesses), which the
+The only generated data is the few-shot bank `data/bank.jsonl` (2628 examples, 30 train businesses), which the
 inference prompt draws worked examples from. It comes from the provided **train split only**; public and private
 test data were never used.
 
@@ -14,7 +14,14 @@ test data were never used.
 
        python data_generation/build_fewshot.py <train split> data/bank.jsonl <run dir> [<run dir> ...]
 
+3. `data_generation/bank_from_train.py` adds entries made with the inference model itself (Qwen3.5-9B BF16 on vLLM
+   0.32.0, one RTX 5090): the code path on every answerable train question, 3 candidates (temperature 0, then 0.7),
+   own-shop examples hidden, the first program whose answer matches `answers.jsonl` kept (2643 of 2930 questions);
+   `--merge` joins both sets without duplicates.
+
+       python data_generation/bank_from_train.py <train split> new.jsonl --base-url http://127.0.0.1:8000/v1
+
 Which runs and which candidates were kept depend on sampling on that hardware, so a rebuild can differ; the bank
 used for the submission is the file shipped here, with its SHA-256 in `data_manifest.json`.
 
-Hardware: laptop, Ryzen 9 8945HS, RTX 4060 8 GB. Dependencies: `requirements.txt` (same as inference).
+Hardware: laptop (Ryzen 9 8945HS, RTX 4060 8 GB) for step 1; one rented RTX 5090 for step 3. Dependencies: `requirements.txt` (same as inference).

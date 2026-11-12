@@ -9,7 +9,7 @@
 FROM datamate-base:v1
 COPY fewshot /code/assets/fewshot
 COPY training_code/ /code/training_code/
-COPY scripts/build_fewshot.py /code/training_code/data_generation/build_fewshot.py
+COPY scripts/build_fewshot.py scripts/bank_from_train.py /code/training_code/data_generation/
 COPY fewshot/bank.jsonl /code/training_code/data/bank.jsonl
 COPY docker/README.md /code/README.md
 COPY predict.sh /code/predict.sh
