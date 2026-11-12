@@ -3,6 +3,7 @@
 
 Own-shop examples are hidden while generating. Never point this at public/private test (rules forbid it).
 usage: python scripts/bank_from_train.py data/train OUT.jsonl [--base-url URL] [--workers 32] [--n 3] [--limit K]
+       hard ones again: ... OUT2.jsonl --missing OUT.jsonl --n 8 --think 8
        merge: python scripts/bank_from_train.py --merge fewshot/bank.jsonl OUT.jsonl > new_bank.jsonl
 """
 import argparse
@@ -45,6 +46,8 @@ def main() -> None:
     ap.add_argument("--workers", type=int, default=32)
     ap.add_argument("--n", type=int, default=3)
     ap.add_argument("--limit", type=int, default=0)
+    ap.add_argument("--think", type=int, default=0, help="reasoning candidates when the plain vote is split")
+    ap.add_argument("--missing", type=Path, help="only train questions with no entry (by id) in this bank file")
     ap.add_argument("--fewshot", type=Path, default=Path("fewshot/bank.jsonl"))
     a = ap.parse_args()
     assert (a.split / "answers.jsonl").exists(), "train only: the split must have answers.jsonl"
@@ -52,7 +55,8 @@ def main() -> None:
     gold = {j["id"]: j for j in map(json.loads, open(a.split / "answers.jsonl", encoding="utf-8"))}
     done_f = Path(str(a.out) + ".done")
     done = set(done_f.read_text(encoding="utf-8").split()) if done_f.exists() else set()
-    todo = [q for q in qs if gold[q["id"]]["answer"] is not None and q["id"] not in done]
+    have = {e.get("id") for e in load_bank(a.missing)} if a.missing else set()
+    todo = [q for q in qs if gold[q["id"]]["answer"] is not None and q["id"] not in done and q["id"] not in have]
     todo = sorted(todo, key=lambda q: q["id"])  # ids are hashes: a spread over shops and kinds from the start
     todo = todo[:a.limit] if a.limit else todo
     rulebook = (a.split / "rulebook.md").read_text(encoding="utf-8")
@@ -72,7 +76,7 @@ def main() -> None:
         try:
             ctx = dataclasses.replace(ctxs[b], fewshots=select_fewshots(q["question"], bank, exclude_business=b))
             msgs, flags, hits = prepare(q["question"], as_of, ctx)
-            _, log = code_path(q, as_of, ctx, llm, a.n, msgs, flags, hits, agree_min=1.0, gate=False)
+            _, log = code_path(q, as_of, ctx, llm, a.n, msgs, flags, hits, agree_min=1.0, gate=False, think=a.think)
             ok = next((c for c in log.get("candidates", []) if c.get("code") and score_one(c.get("answer"), gold[q["id"]]) == 1), None)
             if ok:
                 entry = {"id": q["id"], "business_id": b, "question_norm": normalize_question(q["question"]),
