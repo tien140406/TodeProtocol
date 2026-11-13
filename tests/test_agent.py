@@ -138,3 +138,17 @@ def test_overflowing_repair_dialogue_is_trimmed_to_the_last_round(shop_pickle):
     c = attempt("tổng tiền", date(2025, 3, 31), ctx(shop_pickle), llm, seed=1, temperature=0.0)
     assert c.answer == {"type": "number", "answer": 3500}
     assert sum(m["role"] == "assistant" for m in llm.calls[-1]) == 1
+
+
+class APITimeoutError(Exception):
+    pass
+
+
+class SlowLLM(FakeLLM):
+    def complete(self, messages, seed, temperature, max_tokens=2048):
+        raise APITimeoutError("Request timed out.")
+
+
+def test_a_timed_out_first_request_ends_the_candidate_not_the_question(shop_pickle):
+    c = attempt("tổng tiền", date(2025, 3, 31), ctx(shop_pickle), SlowLLM([]), seed=1, temperature=0.0)
+    assert c.answer is None and "Timeout" in c.error

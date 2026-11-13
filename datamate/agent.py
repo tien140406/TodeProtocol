@@ -66,9 +66,11 @@ def attempt(question: str, as_of: date, ctx: Context, llm, seed: int, temperatur
         try:
             reply = llm.complete(msgs, seed=seed + round_, temperature=temperature, **kw)
         except Exception as e:  # noqa: BLE001 - the repair dialogue outgrew the context (run C: 14 questions lost to it)
-            if len(msgs) == base:
-                raise  # the first request failed: the server or the prompt itself, not this candidate's dialogue
             error = f"LLM: {type(e).__name__}: {str(e)[:200]}"
+            if len(msgs) == base:
+                if "Timeout" in type(e).__name__:  # one slow reasoning reply (run I: 3 questions lost) ends this candidate
+                    break
+                raise  # the first request failed: the server or the prompt itself, not this candidate's dialogue
             if len(msgs) <= base + 2:
                 break  # this candidate ends, the question goes on
             msgs = msgs[:base] + msgs[-2:]  # keep only the last failed program and its feedback, once
