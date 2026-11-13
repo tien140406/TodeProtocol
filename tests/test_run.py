@@ -235,3 +235,14 @@ def test_examples_are_dropped_when_the_prompt_would_not_fit(tmp_path, monkeypatc
     llm2 = SeedLLM(disagree=False)
     main(split, tmp_path / "r2", 3600, [llm2], 1, tmp_path / "c", fewshot_path=bank)
     assert all("EXAMPLE-CODE" not in p for p in llm2.prompts) and max(len(p) for p in llm2.prompts) < full
+
+
+def test_question_on_a_foreign_rule_skips_the_library(tmp_path, monkeypatch):
+    import datamate.run as run
+    split = make_split(tmp_path)
+    qs = [{"id": "q1", "business_id": "biz_a", "question": "doanh thu tháng 3/2025 là bao nhiêu", "as_of_date": "2025-03-31"}]
+    (split / "questions.jsonl").write_text(json.dumps(qs[0], ensure_ascii=False) + "\n", encoding="utf-8")
+    monkeypatch.setattr(run, "library_may_answer", lambda q, rulebook: False)
+    main(split, tmp_path / "r", 3600, [ProfileLLM(disagree=False)], n_candidates=1, cache_dir=tmp_path / "c")
+    row = json.loads((tmp_path / "r" / "submission.jsonl").read_text(encoding="utf-8"))
+    assert row["answer"] == 7  # the model's answer, not the library's 3500

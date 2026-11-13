@@ -22,6 +22,9 @@ Temporary files go to `/tmp/datamate_cache`. Fully offline.
    subprocess sandbox with a timeout. When the vote is split, 8 reasoning (thinking) candidates are added, then up to
    3 rounds of 4 more while it stays split. The answer is given only when at least 75% of the candidates agree and it is plausible
    (`vote.py`), otherwise the question is abstained.
+   Rulebook rows whose term appears in the question are repeated next to it (`rules.py`). A question that touches a
+   row the library was not written against (new or reworded compared with the train rulebook kept in
+   `/code/assets/fewshot/rulebook_train.md`) skips steps 2-5 and goes to the code path, which reads the rulebook.
 7. A time watchdog lowers the number of candidates when the 6-hour budget runs short and abstains on what is left.
 
 Settings are fixed in `predict.sh` and `src/datamate/run.py` (seed per candidate = crc32 of question id and index,

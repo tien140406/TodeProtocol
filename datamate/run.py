@@ -28,13 +28,14 @@ from datamate.fewshot import load_bank, select_fewshots
 from datamate.llm import LLM, TRACE, candidate_seed, trace_reset
 from datamate.loader import cache_path, load_all, profile_path
 from datamate.profile import shop_sales
+from datamate.rules import library_may_answer
 from datamate.vote import cluster, decide, features, implausible
 
 SAMPLE_TEMPERATURE = 0.7
 FEWSHOT_K = int(os.environ.get("DATAMATE_FEWSHOT_K", "3"))  # worked examples per prompt
-# prompt size the 32768-token context still leaves repair rounds for: ~23.5k tokens at 0.38 token/char (the densest
-# public shop); public prompts with 3 examples stay below it (max 60.2k chars)
-PROMPT_CHARS = int(os.environ.get("DATAMATE_PROMPT_CHARS", "62000"))
+# prompt size the 49152-token context (predict.sh) still leaves a reasoning reply and repair rounds for: ~36k tokens
+# at 0.38 token/char (the densest public shop); the longest public prompt with 3 examples is 60.2k chars
+PROMPT_CHARS = int(os.environ.get("DATAMATE_PROMPT_CHARS", "95000"))
 THINK_TEMPERATURE = 0.6  # Qwen's setting for thinking mode
 AGREE_MIN = float(os.environ.get("DATAMATE_AGREE_MIN", "0.75"))  # public: 75-89% answers ~2/3 right, 50-74% lose
 THINK = int(os.environ.get("DATAMATE_THINK", "8"))  # thinking candidates on a split vote (v16 0.658 vs 0.650 without)
@@ -86,6 +87,10 @@ def solve(q: dict, ctx: Context, llm, n: int, bank: list[dict], calibrator=None,
         shots = shots[:-1]                                                # examples go first, the nearest one last
         ctx = dataclasses.replace(ctx, fewshots=shots)
         msgs, flags, hits = prepare(q["question"], as_of, ctx)
+    if ctx.sales is not None and not library_may_answer(q["question"], ctx.rulebook):
+        # the split's rulebook has a rule on this question that the library was not written against: the model reads it
+        return code_path(q, as_of, ctx, llm, n, msgs, flags, hits, calibrator, AGREE_MIN, None, t0,
+                         gate=False, think=THINK if n >= full_n else 0, think_more=THINK_MORE if n >= full_n else 0)
     direct = route(q["question"], as_of, ctx.sales.at(as_of)) if ctx.sales is not None else None
     if direct:  # question the rulebook library answers exactly: no LLM call
         final = format_answer(direct["type"], direct["answer"]) or {"type": "abstain"}

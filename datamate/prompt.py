@@ -1,6 +1,7 @@
 """Prompt construction. The system message depends only on the rulebook, so vLLM prefix caching reuses it."""
 from datetime import date
 
+from datamate.rules import relevant
 from datamate.linking import EntityHit, normalize_question, shop_words
 from datamate.loader import Business, schema_summary
 from datamate.unanswerable import question_periods
@@ -103,6 +104,10 @@ def build_messages(question: str, as_of: date, b: Business, rulebook: str, fewsh
         hint += f"\nTừ chưa nhận ra: {', '.join(odd)} (có thể là viết tắt/teencode hoặc tên riêng; tự suy ra từ ngữ cảnh)"
     if expected_type:
         hint += f"\nKiểu đáp án dự kiến: {expected_type} (đổi nếu câu hỏi rõ ràng cần kiểu khác)"
+    touched = relevant(question, rulebook)
+    if touched:  # the rulebook sits far up in the system message: its rows on this question are repeated next to it
+        parts.append("# Luật rulebook liên quan tới câu hỏi (chép nguyên văn, áp dụng đúng)\n" + "\n".join(
+            f"- **{t}**: {d}" for t, d in touched))
     resolved = question_periods(question, as_of)
     if resolved:
         hint += "\nKỳ thời gian đã tính sẵn theo rulebook (gồm cả hai đầu, dùng đúng các ngày này):\n" + "\n".join(

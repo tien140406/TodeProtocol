@@ -12,7 +12,7 @@ export HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 VLLM_NO_USAGE_STATS=1
 for GPU in 0 1; do
   CUDA_VISIBLE_DEVICES=$GPU python3 -m vllm.entrypoints.openai.api_server \
     --model "$MODEL_DIR" --served-model-name "$MODEL_NAME" --port $((8000 + GPU)) \
-    --max-num-seqs "$MAX_SEQS" --max-model-len 32768 --gpu-memory-utilization 0.88 --seed 0 \
+    --max-num-seqs "$MAX_SEQS" --max-model-len 49152 --gpu-memory-utilization 0.88 --seed 0 \
     --kv-cache-dtype fp8 --max-num-batched-tokens 8192 --enable-prefix-caching \
     --attention-backend TRITON_ATTN \
     > "/result/logs/vllm_gpu$GPU.log" 2>&1 &
