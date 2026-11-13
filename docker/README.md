@@ -38,7 +38,7 @@ Original weights, no fine-tuning. Weights in `/code/models/`.
 
 ## Data
 Only the provided train split was used during development; public and private test data were never used for
-training. The few-shot bank (`/code/assets/fewshot/bank.jsonl`, 2628 train examples) is the only generated data; see
+training. The few-shot bank (`/code/assets/fewshot/bank.jsonl`, 2745 train examples) is the only generated data; see
 `/code/training_code/README.md` and `data_manifest.json`. No model training was performed.
 
 ## Logs

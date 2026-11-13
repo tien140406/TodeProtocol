@@ -2,7 +2,7 @@
 
 **No model was trained or fine-tuned.** Both models run with their original public weights (see `/code/README.md`).
 
-The only generated data is the few-shot bank `data/bank.jsonl` (2628 examples, 30 train businesses), which the
+The only generated data is the few-shot bank `data/bank.jsonl` (2745 examples, 30 train businesses), which the
 inference prompt draws worked examples from. It comes from the provided **train split only**; public and private
 test data were never used.
 
@@ -17,7 +17,8 @@ test data were never used.
 3. `data_generation/bank_from_train.py` adds entries made with the inference model itself (Qwen3.5-9B BF16 on vLLM
    0.32.0, one RTX 5090): the code path on every answerable train question, 3 candidates (temperature 0, then 0.7),
    own-shop examples hidden, the first program whose answer matches `answers.jsonl` kept (2643 of 2930 questions);
-   `--merge` joins both sets without duplicates.
+   the questions it missed were run once more with 8 candidates and 8 reasoning candidates
+   (`--missing new.jsonl --n 8 --think 8`, 125 more kept); `--merge` joins the sets without duplicates.
 
        python data_generation/bank_from_train.py <train split> new.jsonl --base-url http://127.0.0.1:8000/v1
 

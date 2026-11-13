@@ -4,8 +4,8 @@
   "files": [
     {"path": "/code/training_code/data/bank.jsonl", "also_at": "/code/assets/fewshot/bank.jsonl",
      "source": "Zalo AI Challenge 2026 DataMate train split (data/train), questions.jsonl + answers.jsonl",
-     "generator": "data_generation/build_fewshot.py (162 records, Q4 GGUF laptop runs) merged with data_generation/bank_from_train.py (Qwen3.5-9B BF16 on vLLM, code path on every answerable train question, 3 candidates, first program whose answer matches answers.jsonl kept; own-shop examples hidden while generating)",
-     "records": 2628, "businesses": 30, "bytes": 4442034, "sha256": "6080102da1e54f2e034b247f10178394742d0bac2a66cf0f85fd37bfce16f180", "split": "train only"}
+     "generator": "data_generation/build_fewshot.py (162 records, Q4 GGUF laptop runs) merged with data_generation/bank_from_train.py (Qwen3.5-9B BF16 on vLLM, code path on every answerable train question, 3 candidates, first program whose answer matches answers.jsonl kept; own-shop examples hidden while generating; the questions that pass missed were run again with 8 candidates plus 8 reasoning candidates, 125 more kept)",
+     "records": 2745, "businesses": 30, "bytes": 4774050, "sha256": "e9992392f5da7a0b6a61d9ace313b18ea3e002e449f542a56a63f81203de85fa", "split": "train only"}
   ],
   "models": [
     {"name": "Qwen/Qwen3.5-9B", "url": "https://huggingface.co/Qwen/Qwen3.5-9B",
