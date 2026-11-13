@@ -96,3 +96,41 @@ def test_sales_section_lists_only_recorded_columns():
     doc = sales_doc(Sales({"So": so}, prof, _d(2025, 3, 31)))
     assert "sales.valid(s, e)" in doc and "Cột: order, date, day, product, code, qty, base_qty, amount, walk_in, status" in doc
     assert "Shop không ghi: customer, staff, payment" in doc
+
+
+def test_schema_marks_order_level_amounts_and_prints_small_tables_whole():
+    import pandas as pd
+    from datamate.loader import Business, Table, order_level_columns, schema_summary
+    n = 40
+    lines = pd.DataFrame({"Mã đơn": [f"O{i // 2}" for i in range(2 * n)], "Hàng": ["a", "b"] * n,
+                          "Thành tiền": range(2 * n), "Phí ship": [10 + i // 2 for i in range(2 * n)], "_source": "f"})
+    assert order_level_columns(lines) == ["Phí ship"]
+    units = pd.DataFrame({"Hàng": [f"h{i}" for i in range(5)], "Hệ số": [6, 12, 24, 10, 20], "_source": "f"})
+    b = Business("b", "", {"So": Table("So", lines, list(lines.columns)), "QD": Table("QD", units, list(units.columns))}, None, None)
+    text = schema_summary(b)
+    assert "KHÔNG cộng theo dòng" in text.split("`Phí ship`")[1].splitlines()[0]
+    assert "h4" in text  # the 5-row table is shown whole
+
+
+def test_abbreviations_for_much_and_stocking_up():
+    from datamate.linking import normalize_question
+    assert "nhiều nhất" in normalize_question("sp nào bán nhiu nhất")
+    assert "nhiêu" in normalize_question("hqua bán đc nhiu")  # "how much", not "many"
+    assert "nhập hàng" in normalize_question("tháng này cất hàng bao nhiêu tiền")
+
+
+def test_catalog_tables_are_listed_in_the_sales_doc():
+    from datetime import date
+
+    import pandas as pd
+    from datamate.prompt import catalogs, sales_doc
+    from datamate.sales import Sales
+    so = pd.DataFrame({"Mã đơn": [f"O{i}" for i in range(30)], "Ngày": pd.to_datetime(["2025-03-01"] * 30),
+                       "Hàng": ["Bỉm A", "Sữa B", "Sữa C"] * 10, "SL": [1] * 30, "Tiền": [10] * 30})
+    cat = pd.DataFrame({"Tên hàng": ["Bỉm A", "Sữa B", "Sữa C"], "Hãng": ["X", "Y", "Y"], "Số / Size": ["L", "2", "3"]})
+    nhap = pd.DataFrame({"Hàng": ["Bỉm A", "Sữa B", "Sữa C"], "SL nhập": [5, 6, 7], "Giá nhập": [1, 2, 3]})
+    p = {"lines": {"table": "So", "order_id": "Mã đơn", "product": "Hàng", "qty": "SL", "amount": "Tiền"},
+         "date": {"table": "So", "column": "Ngày"}}
+    s = Sales({"So": so, "DanhMuc": cat, "NhapHang": nhap}, p, date(2025, 3, 31))
+    assert list(catalogs(s)) == ["DanhMuc"]  # the purchase book matches item names too but is no product list
+    assert "`Số / Size`" in sales_doc(s)

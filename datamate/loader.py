@@ -240,11 +240,36 @@ def _data_start(tables: dict[str, Table]) -> date | None:
     return min(mins).date() if mins else None
 
 
+SMALL_TABLE = 12
+_ORDER_ID = re.compile(r"^(ma |so |id )?(don|don hang|hoa don|hd|dh|bill|phieu|order)( id| so| ma)?$")
+
+
+def order_level_columns(df: pd.DataFrame) -> list[str]:
+    """Number columns holding one value per order on a line-level table (order total, shipping fee, paid, trade-in):
+    the same on every line of each order with several lines, and not one value for the whole table."""
+    oid = next((c for c in df.columns if _ORDER_ID.match(norm_key(str(c)).replace("_", " ").strip())), None)
+    if oid is None:
+        return []
+    multi = df[df[oid].notna() & df.duplicated(oid, keep=False)]
+    if multi[oid].nunique() < 30:
+        return []
+    out = []
+    for c in df.columns:
+        if c == oid or not pd.api.types.is_numeric_dtype(df[c]) or pd.api.types.is_bool_dtype(df[c]) or df[c].nunique() < 3:
+            continue
+        if df[c].fillna(0).eq(0).mean() > 0.5:  # mostly zero (returned qty per lot line): the same within orders by chance
+            continue
+        if multi.groupby(oid)[c].nunique(dropna=False).eq(1).mean() >= 0.98:
+            out.append(c)
+    return out
+
+
 def schema_summary(b: Business, n_rows: int = 3) -> str:
     out = []
     for t in b.tables.values():
         df = t.df
         out.append(f"### bảng `{t.name}` ({len(df)} dòng)")
+        per_order = order_level_columns(df)
         for c in df.columns:
             if c == "_source":
                 continue
@@ -259,9 +284,13 @@ def schema_summary(b: Business, n_rows: int = 3) -> str:
                     info = f"text, đủ {len(vc)} giá trị: {vc.index.tolist()}"
                 else:
                     info = f"text, {len(vc)} giá trị khác nhau, vd: {vc.index[:5].tolist()}"
+            if c in per_order:
+                info += "; MỘT giá trị cho cả đơn, lặp ở mọi dòng của đơn: lấy một lần mỗi đơn, KHÔNG cộng theo dòng"
             d = t.descriptions.get(c)
             out.append(f"- `{c}`: {info}" + (f" — {d}" if d else ""))
-        out.append(df.drop(columns="_source").head(n_rows).to_string(index=False, max_colwidth=40))
+        # a short table (unit factors, staff, price list) is shown whole: the model needs every row of it
+        out.append(df.drop(columns="_source").head(len(df) if len(df) <= SMALL_TABLE else n_rows)
+                   .to_string(index=False, max_colwidth=40))
         out.append("")
     return "\n".join(out)
 
