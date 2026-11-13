@@ -31,3 +31,14 @@ export DATAMATE_DATA=/data DATAMATE_RESULT=/result DATAMATE_MODEL="$MODEL_NAME"
 export DATAMATE_LLM_URLS="http://127.0.0.1:8000/v1,http://127.0.0.1:8001/v1"
 export DATAMATE_BUDGET_S=$(( 6 * 3600 - ELAPSED - 900 ))   # 15 min safety on top of the watchdog reserve
 python3 -m datamate.run 2>&1 | tee /result/logs/run.log
+
+# Pass 2 (5 worked examples per prompt instead of 3) while time is left, then a pooled vote of both passes.
+# /result/submission.jsonl from pass 1 stays in place until the pooled file replaces it in one move.
+LEFT=$(( 6 * 3600 - ( $(date +%s) - START ) - 1200 ))
+PASS1=$(( $(date +%s) - START - ELAPSED ))
+if [ "${DATAMATE_PASSES:-2}" -ge 2 ] && (( LEFT > PASS1 / 2 )); then
+  mkdir -p /tmp/pass2/logs
+  DATAMATE_RESULT=/tmp/pass2 DATAMATE_FEWSHOT_K=5 DATAMATE_BUDGET_S=$LEFT python3 -m datamate.run     > /result/logs/run_pass2.log 2>&1 || echo "pass 2 failed: pass 1 answers stand" >&2
+  python3 -m datamate.pool /data/questions.jsonl /result/submission.jsonl /result /tmp/pass2 2>&1 | tee -a /result/logs/run.log     || echo "pooling failed: pass 1 answers stand" >&2
+  mkdir -p /result/logs/pass2 && cp -r /tmp/pass2/logs/. /result/logs/pass2/ 2>/dev/null || true
+fi
