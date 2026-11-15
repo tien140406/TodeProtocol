@@ -316,7 +316,7 @@ class Sales:
             if name == own:
                 continue
             short = next((c for c in t.columns if re.search(r"ghi tat|viet tat|ten tat|ky hieu", norm_key(c))), None)
-            full = next((c for c in t.columns if c != short and re.search(r"ten|ten hang|ten day du", norm_key(c))), None)
+            full = next((c for c in t.columns if c != short and re.search(r"\bten\b|ten hang|ten day du", norm_key(c))), None)
             if short and full:
                 m = {norm_key(a): str(b).strip() for a, b in zip(t[short], t[full]) if pd.notna(a) and pd.notna(b)}
                 if vals and len(vals & set(m)) >= 0.5 * len(vals):

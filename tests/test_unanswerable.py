@@ -118,3 +118,30 @@ def test_customer_questions_flagged_when_every_sale_is_walk_in():
     s = Sales(t, PROFILE, date(2025, 3, 31))
     assert capability_flags("bao nhiêu khách mua từ 2 đơn trở lên", s) == ["no_data:customer"]
     assert capability_flags("bao nhiêu khách mua từ 2 đơn trở lên", Sales(tables(), PROFILE, date(2025, 3, 31))) == []
+
+
+def test_capability_flags_trust_books_the_library_cannot_read():
+    from datetime import date
+
+    import pandas as pd
+
+    from datamate.sales import Sales
+    from datamate.unanswerable import capability_flags
+    from tests.test_sales import PROFILE, tables
+    s = Sales(tables(), PROFILE, date(2025, 3, 31))
+    assert capability_flags("khách nào còn nợ nhiều nhất", s) == ["no_data:debt"]
+    t = tables()
+    t["Sổ nợ"] = pd.DataFrame({"Khách": ["Lan"], "Nợ": [100000], "Đã trả": [0]})
+    assert capability_flags("khách nào còn nợ nhiều nhất", Sales(t, PROFILE, date(2025, 3, 31))) == []
+
+
+def test_lots_flag_not_raised_by_han_dung_meaning_due_exactly():
+    from datetime import date
+
+    from datamate.sales import Sales
+    from datamate.unanswerable import capability_flags
+    from tests.test_sales import PROFILE, tables
+    s = Sales(tables(), PROFILE, date(2025, 3, 31))
+    assert capability_flags("có mấy đơn tới hạn trả, hạn đúng hôm nay không tính", s) == []
+    assert capability_flags("có mấy lô hàng sắp hết hạn dùng", s) == ["no_data:lots"]
+    assert capability_flags("co may lo hang sap het han dung", s) == ["no_data:lots"]

@@ -170,14 +170,35 @@ _DATA_CAPS = {
 }
 
 
+# a book the library cannot read still holds the data (a debt sheet with 'Nợ' / 'Đã trả' columns): no flag then,
+# the code path reads it (public run I: 'no_data:debt' answered unanswerable on a shop with a debt sheet)
+_BOOK = {"debt": r"nợ|trả góp|\bgóp\b", "import": r"nhập|nhà cung cấp|\bncc\b",
+         "stock": r"tồn|\bkho\b", "lots": r"\blô\b|hạn dùng|hạn sử dụng|\bhsd\b"}  # accented: 'No.' is a row number
+# accent-blind 'han dung' also reads 'hạn đúng' (due exactly on a date): accented questions must say 'hạn dùng'
+_LOTS_ACCENTED = re.compile(r"hạn dùng|hết hạn|hạn sử dụng|\bhsd\b")
+
+
+def _has_book(cap: str, sales) -> bool:
+    rx = _BOOK.get(cap)
+    if rx is None:
+        return False
+    # sheet / file names only: train catalogs carry 'Tồn nhỏ nhất' and debt-term 'Hạn nợ' columns with no such book
+    return any(re.search(rx, str(name).lower()) for name in sales._tables)
+
+
 def capability_flags(q: str, sales) -> list[str]:
     """Flags for questions the shop's own data cannot answer, judged on what the library reads (not on README words)."""
     if sales is None:
         return []
     s, out = telex_fold(q), []
     seen = sales.__dict__.setdefault("_shared", {}).setdefault("caps", {})  # per shop, not per day: computed once
+    lowered = q.lower()
     for cap, (qp, lacks) in _DATA_CAPS.items():
         if not re.search(qp, s):
+            continue
+        if cap == "lots" and norm_key(lowered) != lowered and not _LOTS_ACCENTED.search(lowered):
+            continue
+        if _has_book(cap, sales):
             continue
         if cap not in seen:
             try:

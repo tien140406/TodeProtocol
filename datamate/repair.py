@@ -32,10 +32,10 @@ JOBS = {
 }
 # how a question names each job (folded)
 ASKED = {
-    "thay nhot": r"(thay nhot|nhot may|nhot)(?! (lap|hop so))", "nhot lap": r"nhot lap|nhot hop so|thay lap",
+    "thay nhot": r"(thay nhot|nhot may|\bnhot\b)(?! (lap|hop so))", "nhot lap": r"nhot lap|nhot hop so|thay lap",
     "va": r"\bva (xe|ruot|lop|vo)\b|\bva\b", "thay ruot": r"thay ruot|ruot moi|\bruot\b", "bao duong": r"bao duong",
     "rua xe": r"rua xe", "sua dien": r"sua dien|lam dien", "ve sinh noi": r"(ve sinh|lam) noi|\bnoi\b",
-    "thay bo thang": r"bo thang|ma phanh|phanh", "bugi": r"bugi", "loc gio": r"loc gio",  # not 'thang' (= tháng)
+    "thay bo thang": r"bo thang|ma phanh|\bphanh\b", "bugi": r"bugi", "loc gio": r"loc gio",  # not 'thang' (= tháng)
     "chinh sen": r"sen|xich|nhong", "ac quy": r"ac quy|binh", "nuoc mat": r"nuoc mat",
 }
 
