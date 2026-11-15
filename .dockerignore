@@ -7,4 +7,5 @@
 !docker/README.md
 !scripts/build_fewshot.py
 !scripts/bank_from_train.py
+!scripts/synth_shops.py
 **/__pycache__
