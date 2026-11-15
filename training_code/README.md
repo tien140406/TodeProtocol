@@ -2,8 +2,8 @@
 
 **No model was trained or fine-tuned.** Both models run with their original public weights (see `/code/README.md`).
 
-The only generated data is the few-shot bank `data/bank.jsonl` (2745 examples, 30 train businesses), which the
-inference prompt draws worked examples from. It comes from the provided **train split only**; public and private
+The only generated data is the few-shot bank `data/bank.jsonl` (3073 examples: 30 train businesses + 16 synthetic shops), which the
+inference prompt draws worked examples from. It comes from the provided **train split** and from shops invented by code; public and private
 test data were never used.
 
 ## How the bank was made
@@ -21,6 +21,13 @@ test data were never used.
    (`--missing new.jsonl --n 8 --think 8`, 125 more kept); `--merge` joins the sets without duplicates.
 
        python data_generation/bank_from_train.py <train split> new.jsonl --base-url http://127.0.0.1:8000/v1
+
+4. Synthetic shops (328 more entries): `data_generation/synth_shops.py` writes 16 invented shops of business types
+   absent from train (nail salon, appliance instalments, laundry, gym): random data in messy layouts, questions from
+   templates, answers computed by the script. `bank_from_train.py` then runs on them like step 3 (3 candidates,
+   first program matching the script's answer kept) and `--merge` joins the result. No test data is involved.
+
+       python data_generation/synth_shops.py synth --per-type 4
 
 Which runs and which candidates were kept depend on sampling on that hardware, so a rebuild can differ; the bank
 used for the submission is the file shipped here, with its SHA-256 in `data_manifest.json`.
