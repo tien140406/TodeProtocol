@@ -127,7 +127,8 @@ def build_messages(question: str, as_of: date, b: Business, rulebook: str, fewsh
         parts.append(sales_doc(sales))
     if hits:
         parts.append("# Tên trong dữ liệu khớp với câu hỏi\n" + "\n".join(
-            f"- `{h.value}` (bảng `{h.table}`, cột `{h.column}`, điểm {h.score:.0f})" for h in hits))
+            f"- `{h.value}` (bảng `{h.table}`, cột `{h.column}`, điểm {h.score:.0f})"
+            + (f"; cũng có ở {', '.join(f'`{a}`' for a in h.also)}" if getattr(h, "also", None) else "") for h in hits))
     if flags:
         parts.append("# Cảnh báo từ luật\n" + ", ".join(flags))
     for fs in fewshots:
