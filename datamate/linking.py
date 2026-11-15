@@ -1,7 +1,7 @@
 """Question normalization and value linking (accent-insensitive on both sides, returns original names)."""
 import re
 import unicodedata
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 import pandas as pd
 from rapidfuzz import fuzz, process, utils
@@ -23,7 +23,6 @@ class EntityHit:
     column: str
     value: str
     score: float
-    also: list = field(default_factory=list)  # other 'table.column' holding the same name (alias columns)
 
 
 def _fold_token(t: str) -> str:
@@ -75,8 +74,6 @@ def link_entities(q: str, b: Business, top_k: int = 5) -> list[EntityHit]:
             t, c, v, _ = idx[i]
             if v not in best or best[v].score < score:
                 best[v] = EntityHit(t, c, v, score)
-            elif best[v].score == score and (best[v].table, best[v].column) != (t, c) and f"{t}.{c}" not in best[v].also:
-                best[v].also.append(f"{t}.{c}")
     return sorted(best.values(), key=lambda h: (-h.score, -len(h.value)))[:top_k]
 
 

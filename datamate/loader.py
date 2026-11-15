@@ -227,69 +227,7 @@ def load_business(path: Path) -> Business:
         tables[name] = Table(name, df, list(cols), desc, fails)
     m = _DATA_END.search(readme)
     data_end = datetime.strptime(m.group(1), "%d/%m/%Y").date() if m else None
-    add_alias_columns(tables)
     return Business(path.name, readme, tables, data_end, _data_start(tables))
-
-
-_HONORIFIC = re.compile(r"^(?:a|anh|chi|c|em|e|co|chu|bac|ong|ba|thay)\s*[.\s]\s*")
-_ROSTER_NAME = re.compile(r"(ho ten|ho va ten|ten|ten nhan vien|ten tho|nhan vien|ten nv)")
-_SHORT_NAME = re.compile(r"ghi tat|viet tat|ten tat|ky hieu")
-
-
-def _text_cols(df: pd.DataFrame) -> list[str]:
-    return [c for c in df.columns if c != "_source" and not pd.api.types.is_numeric_dtype(df[c])
-            and not pd.api.types.is_datetime64_any_dtype(df[c])]
-
-
-def add_alias_columns(tables: dict[str, Table]) -> None:
-    """Books written in shorthand get the full form next to it, so filters on the names a question uses work:
-    staff written by nickname with an honorific ('a Đạt', 'A.Đạt') -> '<col> (họ tên)' from a staff roster whose one
-    full name ends with that word; items written as shorthand -> '<col> (<column>)' for every column of a shorthand
-    table ('Ghi tắt' -> 'Tên hàng', 'Loại'). Added only when the mapping covers most rows (public run I: models
-    filtering 'dat' for 'Đạt' answered 0)."""
-    rosters, shorts = [], []
-    for t in tables.values():
-        cols = {norm_key(c): c for c in t.df.columns if c != "_source"}
-        if len(t.df) <= 200:
-            name = next((c for k, c in cols.items() if _ROSTER_NAME.fullmatch(k)), None)
-            if name is not None:
-                last = {}
-                for full in t.df[name].dropna().astype(str).str.strip():
-                    if len(full.split()) >= 2:
-                        last.setdefault(norm_key(full).split()[-1], []).append(full)
-                rosters.append((t.name, {k: v[0] for k, v in last.items() if len(v) == 1}))
-        short = next((c for k, c in cols.items() if _SHORT_NAME.search(k)), None)
-        if short is not None:
-            m = t.df.dropna(subset=[short]).drop_duplicates(short)
-            if m[short].astype(str).map(norm_key).is_unique:
-                shorts.append((t.name, short, m))
-    for t in tables.values():
-        df = t.df
-        for c in _text_cols(df):
-            s = df[c].dropna().astype(str).str.strip()
-            if s.empty:
-                continue
-            for rname, last in rosters:
-                if rname == t.name or not last or s.nunique() > 60:
-                    continue
-                key = s.map(lambda v: norm_key(_HONORIFIC.sub("", norm_key(v))))
-                full = key.map(lambda k: last.get(k) if len(k.split()) == 1 else None)
-                if full.notna().mean() >= 0.8 and full.nunique() >= 2 and (key != s.map(norm_key)).any() | (full != s).any():
-                    df[f"{c} (họ tên)"] = full.reindex(df.index)
-                    break
-            for sname, short, m in shorts:
-                if sname == t.name:
-                    continue
-                keys = s.map(norm_key)
-                # a book mixing shorthand and full names ('CL 9D', 'Kính cường lực 9D'): both find the row
-                table = pd.concat([m.assign(_k=m[k].astype(str).map(norm_key)) for k in dict.fromkeys([short, *_text_cols(m)])]).drop_duplicates("_k").set_index("_k")
-                if keys.isin(table.index).mean() < 0.8:
-                    continue
-                for col in m.columns:
-                    if col in (short, "_source") or f"{c} ({col})" in df.columns:
-                        continue
-                    df[f"{c} ({col})"] = keys.map(table[col]).reindex(df.index)
-                break
 
 
 def _data_start(tables: dict[str, Table]) -> date | None:

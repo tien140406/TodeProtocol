@@ -200,34 +200,3 @@ def test_true_false_flags_become_booleans(tmp_path):
     make_xlsx(d / "Thuoc.xlsx", {"S": [["Mã", "Kê đơn"], ["T1", True], ["T2", "False"], ["T3", None]]})
     s = load_business(d).tables["Thuoc"].df["Kê đơn"]
     assert s.tolist()[:2] == [True, False] and s.isna().tolist()[2] and s.astype("boolean").sum() == 1
-
-
-def _tables(**dfs):
-    from datamate.loader import Table
-    return {n: Table(n, df, list(df.columns)) for n, df in dfs.items()}
-
-
-def test_alias_columns_staff_nickname_and_shorthand():
-    from datamate.loader import add_alias_columns
-    log = pd.DataFrame({"Thợ": ["a Đạt", "A.Đạt", "Đạt", "a An", "An", None],
-                        "Hàng": ["IP13 128", "Kính 9D", "CL 9D", "IP13 128", "CL 9D", "CL 9D"]})
-    roster = pd.DataFrame({"Họ tên": ["Hà Loan Đạt", "Đàm Lan An"], "Hoa hồng (%)": [30, 25]})
-    short = pd.DataFrame({"Ghi tắt": ["IP13 128", "CL 9D"], "Tên hàng": ["iPhone 13 128GB", "Kính 9D"],
-                          "Loại": ["máy mới", "phụ kiện"]})
-    t = _tables(So=log, Tho=roster, GhiTat=short)
-    add_alias_columns(t)
-    df = t["So"].df
-    assert df["Thợ (họ tên)"].tolist()[:5] == ["Hà Loan Đạt"] * 3 + ["Đàm Lan An"] * 2
-    assert pd.isna(df["Thợ (họ tên)"].iloc[5])
-    assert df["Hàng (Tên hàng)"].tolist() == ["iPhone 13 128GB", "Kính 9D", "Kính 9D", "iPhone 13 128GB", "Kính 9D", "Kính 9D"]
-    assert df["Hàng (Loại)"].iloc[0] == "máy mới"
-    assert list(t["Tho"].df.columns) == ["Họ tên", "Hoa hồng (%)"]
-
-
-def test_alias_columns_leave_unrelated_books_alone():
-    from datamate.loader import add_alias_columns
-    log = pd.DataFrame({"NV": ["NV01", "NV02", "NV01"], "Khách": ["Lan", "Minh", "Lan"]})
-    roster = pd.DataFrame({"Họ tên": ["Trần Văn Hùng", "Lê Thị Mai"]})
-    t = _tables(Ban=log, NhanVien=roster)
-    add_alias_columns(t)
-    assert list(t["Ban"].df.columns) == ["NV", "Khách"]
