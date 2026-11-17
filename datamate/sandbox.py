@@ -32,7 +32,10 @@ def run_candidate(code: str, business_pkl: Path, calendar_csv: Path, as_of: date
 def run_candidate_subprocess(code: str, business_pkl: Path, calendar_csv: Path, as_of: date,
                              timeout: float = DEFAULT_TIMEOUT) -> SandboxResult:
     t0 = time.time()
-    cmd = [sys.executable, "-I", "-m", "datamate._runner", str(business_pkl), str(calendar_csv), as_of.isoformat()]
+    # -I drops PYTHONPATH, so put the package's parent on sys.path explicitly (the image keeps it in /code/src)
+    boot = (f"import sys, runpy; sys.path.insert(0, {str(Path(__file__).resolve().parent.parent)!r}); "
+            "runpy.run_module('datamate._runner', run_name='__main__', alter_sys=True)")
+    cmd = [sys.executable, "-I", "-c", boot, str(business_pkl), str(calendar_csv), as_of.isoformat()]
     try:
         p = subprocess.run(cmd, input=code, capture_output=True, text=True, encoding="utf-8", timeout=timeout)
     except subprocess.TimeoutExpired:

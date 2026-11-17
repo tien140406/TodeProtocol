@@ -1,0 +1,11 @@
+# allowlist: only what the image needs (no competition data, results, caches or the laptop GGUF)
+*
+!predict.sh
+!datamate/
+!fewshot/
+!training_code/
+!docker/README.md
+!scripts/build_fewshot.py
+!scripts/bank_from_train.py
+!scripts/synth_shops.py
+**/__pycache__

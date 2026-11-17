@@ -112,3 +112,19 @@ def test_readme_non_goods_lines_leave_revenue_and_rankings():
             "date": {"table": "BH", "column": "Ngày"}, "non_goods": rx}
     s = Sales({"BH": so}, prof, date(2025, 3, 31))
     assert s.revenue(date(2025, 3, 1), date(2025, 3, 31)) == 300 and s.best_sellers(date(2025, 3, 1), date(2025, 3, 31), k=5) == ["Sữa"]
+
+
+def test_readme_unit_conversions_fill_the_missing_factors():
+    from datetime import date
+
+    from datamate.readme_profile import unit_factors
+    from datamate.sales import Sales
+    readme = ("- **Quy đổi đơn vị**: số lượng ghi theo đơn vị của dòng:\n  - Coca 330ml: 1 lốc = 6 lon\n"
+              "- **Hàng theo bó**: Ống D32 cây 4m, Ống D50 cây 4m bán theo bó, 1 bó = 10 cây; khách lấy nguyên bó thì sổ ghi số bó.")
+    uf = unit_factors(readme)
+    assert uf == [["Coca 330ml", "lốc", 6.0], ["Ống D32 cây 4m", "bó", 10.0], ["Ống D50 cây 4m", "bó", 10.0]]
+    so = pd.DataFrame({"HĐ": ["A", "B"], "Ngày": pd.to_datetime(["2025-03-01"] * 2), "Tên": ["Ống D32 cây 4m", "Coca 330ml"],
+                       "SL": [2, 1], "ĐVT": ["bó", "lon"], "TT": [200, 10]})
+    prof = {"lines": {"table": "BH", "order_id": "HĐ", "product": "Tên", "qty": "SL", "unit": "ĐVT", "amount": "TT"},
+            "date": {"table": "BH", "column": "Ngày"}, "readme_units": uf}
+    assert Sales({"BH": so}, prof, date(2025, 3, 31)).df["base_qty"].tolist() == [20, 1]

@@ -1,21 +1,62 @@
-# DataMate — team TodeProtocol (Zalo AI Challenge 2026)
+# DataMate: team TodeProtocol (Zalo AI Challenge 2026)
 
-Agent trả lời câu hỏi tiếng Việt trên dữ liệu bảng của tiểu thương: loader tất định làm sạch CSV/XLSX/SQLite,
-LLM sinh hàm `answer()` bằng pandas theo `rulebook.md` của split, chạy N ứng viên trong sandbox, bỏ phiếu theo kết quả,
-abstain theo xác suất đã hiệu chỉnh (leave-one-business-out trên train).
+Agent trả lời câu hỏi tiếng Việt trên dữ liệu bảng của tiểu thương (CSV, XLSX nhiều sheet, SQLite), chạy offline trong
+Docker trên 2×RTX 5090. Hướng đi: **thư viện tất định trả lời trước** những gì nó hiểu chắc, **LLM sinh code pandas**
+cho phần còn lại, nhiều ứng viên bỏ phiếu theo kết quả thực thi, **bỏ qua (abstain)** khi không đủ đồng thuận.
+
+## Kết quả
+
+| Bản | Nội dung | Public PA |
+|---|---|---|
+| v4 (image, đã qua Test Solution 15/11) | thư viện + rewrite + code path, 2 lượt gộp phiếu | **0.735** |
+| v5 (image, nộp 16/11, chưa chạy được Test Solution) | v4 + few-shot synthetic + sửa luật unanswerable | **0.739** (ước lượng gộp 2 lượt), 0.733 một lượt |
+
+v5 đã nộp qua form Solution Submission. v4 là lượt thứ hai dự kiến (trạng thái nộp: [docs/submission.md](docs/submission.md)).
+Lịch sử điểm đầy đủ: [docs/experiments.md](docs/experiments.md).
+
+Điểm PA: đúng +1, sai −1, bỏ qua 0. Trên public, các câu đã trả lời đúng khoảng 93%, bỏ qua khoảng 14%.
 
 ## Model dùng lúc inference
-| Model | Tham số | Nguồn | Ghi chú |
+
+| Model | Tham số | Nguồn | Vai trò |
 |---|---|---|---|
-| Qwen3.5-9B | 9,65B | https://huggingface.co/Qwen/Qwen3.5-9B | LLM chính, `enable_thinking=False` |
-| yammdd/vietnamese-error-correction (BARTpho-syllable + LoRA, MIT, 19/12/2025) | 0,396B | https://huggingface.co/yammdd/vietnamese-error-correction | chỉ thay từ không phải tiếng Việt khi câu có từ lạ (`datamate/corrector.py`) |
+| Qwen3.5-9B (rev `c2022362`, Apache-2.0, 27/02/2026) | 9,65B | https://huggingface.co/Qwen/Qwen3.5-9B | LLM chính, BF16 trên vLLM 0.32.0 |
+| yammdd/vietnamese-error-correction (rev `4c5a5531`, MIT, 19/12/2025) | 0,40B | https://huggingface.co/yammdd/vietnamese-error-correction | sửa từ không đọc được trong câu hỏi |
 | **Tổng** | **10,05B** | | ≤ 15B |
 
-Tổng tham số: **9,65B** (≤ 15B; phát hành 27/02/2026, Apache-2.0). Không dùng embedding/reranker. Bản cuối có thể đổi sau bake-off; bảng này sẽ cập nhật theo.
+Weights gốc, không fine-tune. Không dùng embedding hay reranker.
 
-## Chạy
-- Dev: `uv sync`, `uv run pytest`, `uv run python scripts/eval_train.py --split data/train --sample 90 --out result/x`
-  (cần server OpenAI-compatible; trên RTX 4060 8 GB tốt nhất là bản CUDA 12.4 của llama.cpp (release b12032, giải nén ở `C:\Users\ADMIN\tools\llama-cuda-b12032`): `llama-server -m weights/Qwen3.5-9B-Q4_K_M.gguf --alias qwen -ngl 99 -c 81920 --parallel 4 -ctk q8_0 -ctv q8_0 --jinja -fa on --port 8080`, 55,9 tok/s tổng; Vulkan cùng cấu hình 46,3 tok/s; Vulkan 2 slot 35,7 tok/s).
-- Nộp: `predict.sh` (entrypoint Docker) đọc `/data`, ghi `/result/submission.jsonl` và `/result/logs/<id>.json`.
+## Tài liệu
+
+- [docs/architecture.md](docs/architecture.md): pipeline từng bước, các module trong `datamate/`.
+- [docs/experiments.md](docs/experiments.md): lịch sử điểm public/train, những gì có lợi và không có lợi.
+- [docs/reproduce.md](docs/reproduce.md): chạy dev trên laptop, chạy trên pod RunPod, build và export image.
+- [docs/submission.md](docs/submission.md): luật thi đối chiếu với giải pháp, trạng thái nộp bài.
+- [docker/README.md](docker/README.md): README nằm trong image (`/code/README.md`), giữ nguyên như bản đã nộp.
+- [training_code/README.md](training_code/README.md): cách tạo few-shot bank (dữ liệu sinh duy nhất).
+- [docs/superpowers/plans/2026-11-01-datamate-agent.md](docs/superpowers/plans/2026-11-01-datamate-agent.md): kế hoạch ban đầu (lịch sử, nhiều phần đã thay đổi).
+
+## Cấu trúc repo
+
+```
+datamate/        code inference (loader, thư viện tất định, agent, sandbox, vote, pool)
+tests/           pytest, 403 test (5 skip khi thiếu dữ liệu)
+scripts/         eval trên train, tạo bank/profile, probe public, script pod, sinh cửa hàng synthetic
+training_code/   README + manifest của few-shot bank (copy vào image)
+docker/          base.Dockerfile (vLLM + weights) và README trong image
+Dockerfile       lớp code của image nộp bài (FROM datamate-base:v1)
+predict.sh       entrypoint: 2 server vLLM, lượt 1, lượt 2, gộp phiếu
+fewshot/         bank.jsonl + rulebook_train.md (gitignored, sinh bằng script)
+data/, result/, weights/   dữ liệu thi, kết quả chạy, weights (gitignored)
+```
+
+## Chạy nhanh
+
+```bash
+uv sync
+uv run pytest -q
+```
+
+Chạy đánh giá, chạy trên GPU và build image: xem [docs/reproduce.md](docs/reproduce.md).
 
 Dữ liệu thi, weights, khoá/token không được commit.

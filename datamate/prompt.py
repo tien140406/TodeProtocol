@@ -1,7 +1,13 @@
 """Prompt construction. The system message depends only on the rulebook, so vLLM prefix caching reuses it."""
 from datetime import date
 
+import re
+
+import pandas as pd
+
+from datamate.rules import relevant
 from datamate.linking import EntityHit, normalize_question, shop_words
+from datamate.cleaners import norm_key
 from datamate.loader import Business, schema_summary
 from datamate.unanswerable import question_periods
 from datamate.vnlang import unknown_words
@@ -80,7 +86,37 @@ def sales_doc(sales) -> str:
             and (sales.has_lines or c not in ("qty", "base_qty"))]
     gone = [c for c in ("product", "customer", "staff", "payment") if c not in have]
     missing = f"Shop không ghi: {', '.join(gone)} (các cột này rỗng trong sales; tìm ở bảng gốc nếu cần)." if gone else ""
+    cats = catalogs(sales)
+    if cats:  # size, milk stage, brand...: questions filter on them, and the join is easy to get wrong by hand
+        missing += "\nBảng danh mục nối sẵn được với dòng bán (sales.valid(s, e, catalog=\"Tên\") thêm các cột này vào từng dòng):\n" + \
+            "\n".join(f"- `{t}`: {', '.join(f'`{c}`' for c in cols)}" for t, cols in cats.items())
     return SALES_DOC.format(cols=", ".join(have), missing=missing).strip()
+
+
+# people, suppliers, branches, stock and lot books join on a shared id column but are no product list
+_NOT_CATALOG = re.compile(r"khach|cung cap|ncc|chi nhanh|nhan vien|nhap|lo hang|ton kho|tonkho|\blo\b|kho\b")
+
+
+def catalogs(sales) -> dict[str, list[str]]:
+    """Tables sales.valid(..., catalog=) can join to the sales lines, with their columns (computed once per shop)."""
+    cache = sales.__dict__.setdefault("_shared", {})
+    if "catalogs" not in cache:
+        out, sample = {}, sales.df.head(500)
+        for name, df in sales._tables.items():
+            # a product list: no dates (purchases, lots, price history have them), and it names most items sold
+            if name == sales._lines_table or len(df) > 20000 or len(df.columns) < 3 or _NOT_CATALOG.search(norm_key(name).replace("_", " ")) \
+                    or any(pd.api.types.is_datetime64_any_dtype(df[c]) for c in df.columns):
+                continue
+            try:
+                joined = sales.with_catalog(sample, name)
+            except Exception:  # noqa: BLE001 - not a product table
+                continue
+            new = [c for c in df.columns if c != "_source" and c not in sample.columns]
+            if not new or joined[new].notna().any(axis=1).mean() < 0.5:
+                continue
+            out[name] = [c for c in df.columns if c != "_source"][:15]
+        cache["catalogs"] = out
+    return cache["catalogs"]
 
 
 def build_messages(question: str, as_of: date, b: Business, rulebook: str, fewshots: list[dict],
@@ -103,6 +139,10 @@ def build_messages(question: str, as_of: date, b: Business, rulebook: str, fewsh
         hint += f"\nTừ chưa nhận ra: {', '.join(odd)} (có thể là viết tắt/teencode hoặc tên riêng; tự suy ra từ ngữ cảnh)"
     if expected_type:
         hint += f"\nKiểu đáp án dự kiến: {expected_type} (đổi nếu câu hỏi rõ ràng cần kiểu khác)"
+    touched = relevant(question, rulebook)
+    if touched:  # the rulebook sits far up in the system message: its rows on this question are repeated next to it
+        parts.append("# Luật rulebook liên quan tới câu hỏi (chép nguyên văn, áp dụng đúng)\n" + "\n".join(
+            f"- **{t}**: {d}" for t, d in touched))
     resolved = question_periods(question, as_of)
     if resolved:
         hint += "\nKỳ thời gian đã tính sẵn theo rulebook (gồm cả hai đầu, dùng đúng các ngày này):\n" + "\n".join(

@@ -6,6 +6,7 @@ usage: uv run python scripts/submit_direct.py data/public_test result/public_dir
 With an LLM url, questions still abstained go through the structured rewrite step (template + slots).
 """
 import json
+import os
 import sys
 import warnings
 from collections import Counter
@@ -21,13 +22,14 @@ from datamate.direct import route
 from datamate.linking import link_entities, normalize_question, shop_words
 from datamate.llm import LLM, candidate_seed
 from datamate.rewrite import agreed, rewrite_answers
-from datamate.unanswerable import unanswerable_flags
+from datamate.unanswerable import capability_flags, unanswerable_flags
 from datamate.loader import cache_path, load_cached, profile_path
 from datamate.profile import _readme_first, normalize_profile, validate_profile
 from datamate.qtype import guess_type
 from datamate.vnlang import unknown_words
 
 CACHE = Path(".cache/businesses")
+WORKERS = int(os.environ.get("DATAMATE_WORKERS", "4"))  # concurrent LLM requests (llama.cpp: 4, vLLM: 32-64)
 
 
 def shop(split: Path, b: str):
@@ -68,7 +70,8 @@ def main(split: Path, out: Path, rewrite_url: str | None = None) -> None:
                         r, how = r2, "corrected"
                 if r is not None:
                     final = format_answer(r["type"], r["answer"]) or {"type": "abstain"}
-                elif unanswerable_flags(q["question"], as_of, biz):  # the rules: 46/46 right on train
+                elif unanswerable_flags(q["question"], as_of, biz) or capability_flags(q["question"], s.at(as_of)):
+                    # the rules: 48/48 right on train
                     final, how = {"type": "unanswerable"}, "unanswerable"
             except Exception:  # one bad question must not stop the file
                 final, how = {"type": "abstain"}, "error"
@@ -78,6 +81,10 @@ def main(split: Path, out: Path, rewrite_url: str | None = None) -> None:
             later.append((len(rows) - 1, q, text))
         if i % 100 == 0:
             print(f"{i}/{len(qs)} {dict(c)}", flush=True)
+    if later:  # the router's file alone first: its score against the full file splits the errors by branch
+        (out.parent / (out.name + "_router")).mkdir(parents=True, exist_ok=True)
+        (out.parent / (out.name + "_router") / "submission.jsonl").write_text(
+            "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
     if later:  # the LLM picks a template for what the router could not read (same guards as datamate.run)
         llm = LLM(rewrite_url, "qwen")
 
@@ -87,13 +94,13 @@ def main(split: Path, out: Path, rewrite_url: str | None = None) -> None:
             as_of = date.fromisoformat(q["as_of_date"])
             try:
                 outs = rewrite_answers(text, as_of, s.at(as_of), llm, link_entities(q["question"], biz),
-                                       candidate_seed(q["id"], 99), votes=2)
+                                       candidate_seed(q["id"], 99), votes=1)
             except Exception:
                 outs = [(None, None)]
             return i, outs
 
         single = list(rows)  # the same run with one vote: comparing the two files measures the votes
-        with ThreadPoolExecutor(4) as ex:
+        with ThreadPoolExecutor(WORKERS) as ex:
             for n, (i, outs) in enumerate(ex.map(one, later), 1):
                 for target, ans, key in ((rows, agreed(outs), "rewrite"), (single, outs[0][0], "rewrite_1vote")):
                     if ans is not None and ans["type"] == guess_type(qs[i]["question"]):

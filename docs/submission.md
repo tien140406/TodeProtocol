@@ -1,24 +1,35 @@
-# Luật nộp bài DataMate — đối chiếu với giải pháp
+# Nộp bài DataMate: luật và trạng thái
 
-Nguồn: https://challenge.zalo.ai/portal/datamate, tab Rule và Submission Guidance (đọc 01/11/2026).
-Tab Data và "Docker guideline" (base image bắt buộc) cần đăng nhập — **team phải đọc và điền mục cuối**.
+Nguồn: portal https://challenge.zalo.ai/portal/datamate (tab Rule, Submission Guidance) và hướng dẫn Docker của ban tổ
+chức (`zac2026_DataMate_docker_guideline_final.pdf`).
 
-| # | Luật BTC | Giải pháp hiện tại | Trạng thái |
+## Trạng thái (17/11/2026)
+
+| Mục | Giá trị |
+|---|---|
+| Lượt nộp solution | v5 đã nộp (lượt 1/2); v4 là lượt thứ hai dự kiến, cần xác nhận trên portal. Chưa rõ ban tổ chức chấm bài cuối hay bài tốt nhất |
+| v4 | MD5 `a6efc37bac5e0eb560f73534d5ecdd0d`, 25.265.381.199 byte, qua Test Solution 15/11, public 0.735 |
+| v5 | MD5 `f0b7357398dd5aabbd664a2336d50d88`, 25.265.636.831 byte, chưa chạy được Test Solution, public ước lượng 0.739 |
+| Link Drive | cả hai file đều tải công khai được, kích thước đã kiểm khớp từng byte |
+| Tiếp theo | 20/11 nhận private test. Chạy **đúng image đã nộp** trên private, nộp `submission.jsonl` trước 23/11 23:59 |
+
+Cách chạy private: dùng lệnh chấm trong [reproduce.md](reproduce.md). Trên pod thì dùng `scripts/pod_image.sh` với
+`SPLIT=<private dir>` và giữ mặc định 2 lượt. |PA nộp − PA ban tổ chức chạy lại| phải ≤ 0,03.
+
+## Đối chiếu luật
+
+| # | Luật | Giải pháp | Trạng thái |
 |---|---|---|---|
-| 2 | Weights công khai trước 01/10/2026, license cho phép; tổng tham số mọi model lúc inference ≤ 15B; khai báo trong README | Qwen3.5-9B: phát hành 27/02/2026, Apache-2.0, 9,65B tham số; không model phụ | Đạt |
-| 3 | Offline hoàn toàn, image chạy với mạng tắt: không API thương mại, không tải gì | vLLM chạy trong container trên localhost; weights bake vào image; `HF_HUB_OFFLINE=1`, `TRANSFORMERS_OFFLINE=1`, `VLLM_NO_USAGE_STATS=1`; `pip install` chỉ lúc build | Đạt về thiết kế; **chưa test** `docker run --network none` |
-| 4 | Không người can thiệp; cấm hard-code đáp án hoặc logic theo id câu hỏi / doanh nghiệp | Không có logic theo id. Id câu hỏi chỉ dùng làm seed sampling; business_id chỉ dùng chia máy chủ | Đạt; nên đổi seed sang hash nội dung câu hỏi để tránh bị hiểu nhầm |
-| 5 | Được sinh và chạy code; `/data` read-only, file tạm ghi chỗ khác | Sandbox subprocess; SQLite mở `mode=ro`; cache ở `/tmp/datamate_cache` | Đạt |
-| 6 | Chỉ train bằng train / dữ liệu tự tạo / dữ liệu công khai; không dùng public/private test để train | Few-shot và calibrator chỉ dựng từ train; public test chỉ dùng để kiểm tra loader nạp được | Đạt |
-| 7 | 2×RTX 5090, cả private test ≤ 6 giờ kể cả load model; base image theo Docker guideline | Watchdog giảm N, abstain 10 phút cuối; 2 server vLLM | **Chưa đo** trên 5090; base image chưa biết |
-| 8 | Điểm cuối = BTC chạy lại image; \|PA nộp − PA chạy lại\| ≤ 0,03; log để giải thích; quá giờ thì chỉ chấm dòng đã ghi | `submission.jsonl` flush từng dòng; `logs/<id>.json`; seed cố định, temperature 0 cho ứng viên đầu | Thiết kế đạt; **chưa chạy 2 lần** để đo |
+| 2 | Weights công khai trước 01/10/2026, license cho phép, tổng tham số lúc inference ≤ 15B, khai báo trong README | Qwen3.5-9B (27/02/2026, Apache-2.0) + vietnamese-error-correction (19/12/2025, MIT) = 10,05B | Đạt |
+| 3 | Offline hoàn toàn | weights nằm trong image, `HF_HUB_OFFLINE=1`, `TRANSFORMERS_OFFLINE=1`, `VLLM_NO_USAGE_STATS=1`; test trong image chạy với `--network none` | Đạt |
+| 4 | Không người can thiệp, không hard-code theo id câu hỏi hay doanh nghiệp | id câu chỉ dùng làm seed; business_id chỉ dùng để chia server | Đạt |
+| 5 | `/data` read-only | sandbox chỉ đọc, SQLite mở `mode=ro`, cache ở `/tmp/datamate_cache` | Đạt |
+| 6 | Chỉ train bằng train, dữ liệu tự tạo hoặc công khai; không thu thập đáp án test | bank sinh từ train và cửa hàng synthetic tạo bằng code; public chỉ dùng để chấm cả file | Đạt |
+| 7 | 2×RTX 5090, cả private ≤ 6 giờ kể cả load model | khoảng 12,5 giây/câu/lượt trên 1 GPU, ước tính 1,5–2 giờ; có watchdog | Đạt (đo trên pod) |
+| 8 | Ban tổ chức chạy lại, \|ΔPA\| ≤ 0,03, log giải thích được | seed cố định; R1 lệch tối đa 0,017; log từng câu trong `/result/logs/` | Đạt |
 
-## Nộp bài
-- Vòng public (đến 16/11): tối đa 5 lần nộp `submission.jsonl`/ngày qua portal.
-- 16/11/2026 23:59: nộp Docker package (code train, code inference, dữ liệu) qua form "Solution Submission": **link Google Drive công khai + checksum**. Tối đa 2 lần, BTC chấm lần cuối.
-- 20/11 9:00 phát private test; 23/11 23:59 nộp `submission.jsonl` chạy bằng đúng image đã nộp.
+## Mốc thời gian
 
-## Docker guideline (team điền sau khi đăng nhập)
-- Base image bắt buộc: _chưa có_
-- Cách gọi container / entrypoint: _chưa có_
-- Yêu cầu log trong tab Data: _chưa có_
+- Đến 16/11: nộp public `submission.jsonl` tối đa 5 lần/ngày. Test Solution Docker 1 lần/ngày.
+- 16/11 23:59: nộp image qua form Solution Submission (link Google Drive công khai + MD5), tối đa 2 lần.
+- 20/11 9:00: phát private test. 23/11 23:59: nộp `submission.jsonl` chạy bằng image đã nộp.

@@ -38,8 +38,16 @@ def _generate(text: str) -> str:
     import torch
     m, tok, dev = _load()
     with torch.no_grad(), _LOCK:  # deterministic: greedy decoding, one call at a time
-        ids = tok(text, return_tensors="pt", truncation=True, max_length=256).to(dev)
-        out = m.generate(**ids, max_new_tokens=160, num_beams=1, do_sample=False)
+        try:
+            ids = tok(text, return_tensors="pt", truncation=True, max_length=256).to(dev)
+            out = m.generate(**ids, max_new_tokens=160, num_beams=1, do_sample=False)
+        except RuntimeError:  # CUDA out of memory next to vLLM (run C: 4 questions lost): the CPU does it from now on
+            if dev == "cpu":
+                raise
+            m = _LOADED["m"] = m.to("cpu").float()
+            _LOADED["dev"] = "cpu"
+            out = m.generate(**tok(text, return_tensors="pt", truncation=True, max_length=256), max_new_tokens=160,
+                             num_beams=1, do_sample=False)
     return tok.decode(out[0], skip_special_tokens=True)
 
 

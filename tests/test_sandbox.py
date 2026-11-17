@@ -79,9 +79,10 @@ def test_memory_cap_turns_runaway_code_into_error(shop_pickle, monkeypatch):
     assert not r.ok and "MemoryError" in r.error
 
 
-def test_sales_library_available_when_profile_validated(shop_pickle):
+def test_sales_library_available_when_profile_validated(shop_pickle, monkeypatch):
     import json
     from datamate.loader import profile_path
+    monkeypatch.setenv("DATAMATE_ZYGOTE", "0")  # a fork worker keeps the shop it loaded; the profile changes below
     pkl, cal = shop_pickle
     code = "def answer(tables, periods, as_of):\n    return {'type': 'number', 'value': None if sales is None else sales.revenue(None, as_of)}\n"
     assert run_candidate(code, pkl, cal, date(2025, 3, 1)).value is None  # no profile yet: sales is None

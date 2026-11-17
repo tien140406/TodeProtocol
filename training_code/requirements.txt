@@ -1,0 +1,9 @@
+# Inference dependencies installed on top of vllm/vllm-openai:v0.32.0 (torch, transformers, vLLM come with the image)
+pandas==3.1.0
+numpy==2.2.6
+openpyxl==3.1.5
+duckdb==2.0.0
+rapidfuzz==3.14.6
+openai==3.42.0
+scikit-learn==1.9.1
+sentencepiece

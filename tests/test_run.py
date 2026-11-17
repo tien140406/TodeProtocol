@@ -37,6 +37,10 @@ def test_run_writes_every_id_and_survives_errors(tmp_path):
     assert rows["q2"]["type"] == "abstain"
     log = json.loads((out / "logs" / "q1.json").read_text(encoding="utf-8"))
     assert log["id"] == "q1" and log["final"]["answer"] == 3500 and "seconds" in log and len(log["candidates"]) == 2
+    # the organizers' guide: id, answer, elapsed_ms, thinking (null without reasoning), code and output when code ran
+    assert log["answer"] == {"type": "number", "answer": 3500}
+    assert isinstance(log["elapsed_ms"], int) and log["thinking"] is None
+    assert "def answer" in log["code"][0] and log["output"][0]["value"] == 3500
 
 
 class FakeClock:
@@ -168,3 +172,77 @@ def test_plain_revenue_question_takes_the_deterministic_path(tmp_path):
     assert rows["q1"] == {"id": "q1", "type": "number", "answer": 3500}  # library, not the model's 7
     assert rows["q2"]["answer"] == 7 and llm.calls == 1  # unrecognized wording still goes to the model
     assert json.loads((tmp_path / "r" / "logs" / "q1.json").read_text(encoding="utf-8"))["route"] == "direct"
+
+
+def test_code_path_adds_reasoning_votes_only_while_split(monkeypatch):
+    from datetime import date
+
+    import datamate.run as run
+    from datamate.agent import Candidate
+
+    plain = iter([1, 2, 1, 2, 1, 2, 1, 2])  # 8 plain candidates split 4/4
+    calls = []
+
+    def fake_attempt(question, as_of, ctx, llm, seed, temperature, msgs, think=False):
+        calls.append(think)
+        v = 1 if think else next(plain)
+        return Candidate("code", {"type": "number", "answer": v}, 0, None, 0.0, None)
+
+    monkeypatch.setattr(run, "attempt", fake_attempt)
+    q = {"id": "q1", "question": "doanh thu tháng 3"}
+    final, log = run.code_path(q, date(2025, 3, 31), None, None, 8, [], [], [], agree_min=0.75, gate=False,
+                               think=0, think_more=8)
+    assert calls.count(True) == 8 and final == {"type": "number", "answer": 1}  # 12/16 agree after reasoning votes
+    calls.clear()
+    plain = iter([5] * 3)
+    final, _ = run.code_path(q, date(2025, 3, 31), None, None, 8, [], [], [], agree_min=0.75, gate=False,
+                             think=0, think_more=8)
+    assert True not in calls and final["answer"] == 5  # unanimous: no reasoning votes
+
+
+def test_reasoning_rounds_stop_once_the_vote_settles(monkeypatch):
+    from datetime import date
+
+    import datamate.run as run
+    from datamate.agent import Candidate
+
+    monkeypatch.setattr(run, "THINK_ROUNDS", 4)
+    plain = iter([1, 2] * 4)
+    think_votes = iter([3, 4, 3, 4] + [1] * 8)  # rounds 1-2 stay split, round 3 settles on 1 (12/20), round 4 never runs
+    calls = []
+
+    def fake_attempt(question, as_of, ctx, llm, seed, temperature, msgs, think=False):
+        calls.append(think)
+        return Candidate("code", {"type": "number", "answer": next(think_votes) if think else next(plain)}, 0, None, 0.0, None)
+
+    monkeypatch.setattr(run, "attempt", fake_attempt)
+    final, _ = run.code_path({"id": "q1", "question": "doanh thu"}, date(2025, 3, 31), None, None, 8, [], [], [],
+                             agree_min=0.6, gate=False, think=0, think_more=4)
+    assert calls.count(True) == 12 and final["answer"] == 1
+
+
+def test_examples_are_dropped_when_the_prompt_would_not_fit(tmp_path, monkeypatch):
+    import datamate.run as run
+    bank = tmp_path / "bank.jsonl"
+    bank.write_text("".join(json.dumps({"business_id": "x", "question_norm": f"tổng tiền {i}", "code": "EXAMPLE-CODE " * 50,
+                                        "type": "number"}) + "\n" for i in range(3)), encoding="utf-8")
+    split = make_split(tmp_path)
+    llm = SeedLLM(disagree=False)
+    main(split, tmp_path / "r", 3600, [llm], 1, tmp_path / "c", fewshot_path=bank)
+    full = max(len(p) for p in llm.prompts)
+    assert any(p.count("EXAMPLE-CODE") >= 150 for p in llm.prompts)
+    monkeypatch.setattr(run, "PROMPT_CHARS", 0)
+    llm2 = SeedLLM(disagree=False)
+    main(split, tmp_path / "r2", 3600, [llm2], 1, tmp_path / "c", fewshot_path=bank)
+    assert all("EXAMPLE-CODE" not in p for p in llm2.prompts) and max(len(p) for p in llm2.prompts) < full
+
+
+def test_question_on_a_foreign_rule_skips_the_library(tmp_path, monkeypatch):
+    import datamate.run as run
+    split = make_split(tmp_path)
+    qs = [{"id": "q1", "business_id": "biz_a", "question": "doanh thu tháng 3/2025 là bao nhiêu", "as_of_date": "2025-03-31"}]
+    (split / "questions.jsonl").write_text(json.dumps(qs[0], ensure_ascii=False) + "\n", encoding="utf-8")
+    monkeypatch.setattr(run, "library_may_answer", lambda q, rulebook: False)
+    main(split, tmp_path / "r", 3600, [ProfileLLM(disagree=False)], n_candidates=1, cache_dir=tmp_path / "c")
+    row = json.loads((tmp_path / "r" / "submission.jsonl").read_text(encoding="utf-8"))
+    assert row["answer"] == 7  # the model's answer, not the library's 3500

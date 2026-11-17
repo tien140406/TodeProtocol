@@ -167,3 +167,41 @@ def non_goods(readme: str) -> list[str]:
             for name in re.findall(r"[\"“]([^\"”]{2,40})[\"”]", sent):
                 out.append(r"\s*" + r".+?".join(map(re.escape, re.split(r"<[^>]+>", name.strip()))) + r"\s*")
     return out
+
+
+def unit_factors(readme: str) -> list[list]:
+    """[product, big unit, factor] for every '1 <big> = <n> <base>' the README writes about named products.
+
+    Two shapes: a list ('  - Coca Cola 330ml: 1 lốc = 6 lon') and a sentence naming the products
+    ('Ống PVC D32 cây 4m, Ống PVC D50 cây 4m bán theo bó, 1 bó = 10 cây').
+    """
+    out = []
+    for line in (readme or "").splitlines():
+        m = re.match(r"^\s*-\s*([^*:][^:]*?):\s*1\s+(.+?)\s*=\s*([\d.,]+)\s*\S+\s*$", line)
+        if m:
+            out.append([m[1].strip(), m[2].strip(), float(m[3].replace(",", "."))])
+            continue
+        m = re.search(r":\s*([^:]+?)\s+bán theo (\S+?),\s*1\s+\2\s*=\s*([\d.,]+)\s*\S+", line)
+        if m:
+            out += [[p.strip(), m[2], float(m[3].replace(",", "."))] for p in m[1].split(",") if p.strip()]
+    return out
+
+
+def debt_columns(readme: str) -> dict:
+    """Debt columns the README names in its conventions ('**Tiền thu** là số tiền trả lần đó; **Tổng thanh toán** là
+    số khách phải trả cho cả đơn'; '**Nợ** là số khách còn nợ của đơn, tính đến hết ngày cuối dữ liệu')."""
+    out = {}
+    for name, what in re.findall(r"\*\*([^*]+)\*\*\s+là\s+([^;.\n]+)", readme or ""):
+        w = norm_key(what)
+        if w.startswith("so tien tra lan do"):
+            out.setdefault("paid", name.strip())
+        elif w.startswith("so khach phai tra cho ca don"):
+            out.setdefault("total", name.strip())
+        elif w.startswith("so khach con no cua don"):
+            out.setdefault("remain", name.strip())
+            out["remain_at_end"] = "tinh den het ngay cuoi du lieu" in w
+    # 'ghi chú nợ ở **Note** là tình trạng của đơn tính đến hết ngày cuối dữ liệu': the debt state is written in a note
+    m = re.search(r"ghi chú nợ ở \*\*([^*]+)\*\*[^.\n]*tính đến hết ngày cuối dữ liệu", readme or "")
+    if m and "remain" not in out:
+        out.update(note=m[1].strip(), remain_at_end=True)
+    return out

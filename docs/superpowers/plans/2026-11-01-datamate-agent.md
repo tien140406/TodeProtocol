@@ -1,3 +1,5 @@
+> **Lịch sử:** kế hoạch ban đầu (01/11/2026). Kiến trúc cuối cùng khác nhiều chỗ: xem `docs/architecture.md` và `docs/experiments.md`.
+
 # DataMate Agent Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.

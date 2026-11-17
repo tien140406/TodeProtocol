@@ -13,7 +13,7 @@ _MONTH = re.compile(r"thang (\d{1,2})\b")
 _QUARTER_Y = re.compile(rf"quy (\d){_SEP}(\d{{4}})")
 _QUARTER = re.compile(r"quy (\d)\b")
 _DAY = re.compile(r"\b(\d{1,2})/(\d{1,2})/(\d{4})\b")
-_PREV_MONTH = re.compile(r"(so voi|so vs|so) thang (lien )?truoc|thang truoc")
+_PREV_MONTH = re.compile(r"(so voi|so vs|so) thang (lien )?(truoc|trc)|thang truoc")
 _SAME_LAST_YEAR = re.compile(r"cung ky nam (ngoai|truoc)")
 
 _SUBJECTIVE = re.compile(r"tan tam|lanh nghe|tay nghe|le phep|chu dao|quy men|hay khen|\bkhen\b|than thien"
@@ -148,3 +148,63 @@ def unanswerable_flags(q: str, as_of: date, b: Business) -> list[str]:
         if re.search(qp, s) and not re.search(sp, schema):
             flags.append(f"missing:{cap}")
     return flags
+
+
+# what the shop's data, as the rulebook library reads it, cannot answer (the README may still mention the word)
+_DATA_CAPS = {
+    "line_cost": (r"lai gop|loi gop|lai rong|loi nhuan|lai nhat|loi nhat|tien lai|tien loi",  # not "gia von": stock value uses the catalog cost
+                  lambda s: s._line_cost() is None),  # §5: profit uses the cost written on the sale line, nothing else
+    "lots": (r"han dung|het han|han su dung|\bhsd\b", lambda s: s.lots is None),
+    "hour": (r"\bca (sang|chieu|toi)\b|gio cao diem|khung gio", lambda s: not s.df["hour"].notna().any()),
+    "staff": (r"nhan vien|thu ngan|nguoi ban\b", lambda s: not s.df["staff"].notna().any()),
+    "channel": (r"kenh ban|ban qua|qua (zalo|facebook|shopee|tiktok|dien thoai)|tai quay|\bonline\b",
+                lambda s: not s.df["channel"].notna().any()),
+    # train: shops that only record walk-in sales, or keep no stock / purchase / debt book, have these unanswerable
+    "customer": (r"\bkhach (hang )?nao\b|\bai la khach|(so|bao nhieu|bnhiu|bn|may|dem so) khach\b|khach (da )?mua (tu|it nhat|tren|>=|≥|\d)"
+                 r"|khach mua (nhieu|it) (don|lan)|% (so )?khach",
+                 lambda s: not s.df["customer"].notna().any()),
+    "stock": (r"ton kho|con ton|trong kho|\bkho con\b|ton cuoi", lambda s: s.stock is None and s.lots is None),
+    "import": (r"nhap hang|nhap vao|gia nhap|tien nhap|phieu nhap|nha cung cap|\bnhap\b.*binh quan",
+               lambda s: s.imports is None and s.lots is None),
+    "debt": (r"con no|cong no|ghi no|tra no|thu no|mua chiu", lambda s: s.debt is None),
+}
+
+
+# a book the library cannot read still holds the data (a debt sheet with 'Nợ' / 'Đã trả' columns): no flag then,
+# the code path reads it (public run I: 'no_data:debt' answered unanswerable on a shop with a debt sheet)
+_BOOK = {"debt": r"nợ|trả góp|\bgóp\b", "import": r"nhập|nhà cung cấp|\bncc\b",
+         "stock": r"tồn|\bkho\b", "lots": r"\blô\b|hạn dùng|hạn sử dụng|\bhsd\b"}  # accented: 'No.' is a row number
+# accent-blind 'han dung' also reads 'hạn đúng' (due exactly on a date): accented questions must say 'hạn dùng'
+_LOTS_ACCENTED = re.compile(r"hạn dùng|hết hạn|hạn sử dụng|\bhsd\b")
+
+
+def _has_book(cap: str, sales) -> bool:
+    rx = _BOOK.get(cap)
+    if rx is None:
+        return False
+    # sheet / file names only: train catalogs carry 'Tồn nhỏ nhất' and debt-term 'Hạn nợ' columns with no such book
+    return any(re.search(rx, str(name).lower()) for name in sales._tables)
+
+
+def capability_flags(q: str, sales) -> list[str]:
+    """Flags for questions the shop's own data cannot answer, judged on what the library reads (not on README words)."""
+    if sales is None:
+        return []
+    s, out = telex_fold(q), []
+    seen = sales.__dict__.setdefault("_shared", {}).setdefault("caps", {})  # per shop, not per day: computed once
+    lowered = q.lower()
+    for cap, (qp, lacks) in _DATA_CAPS.items():
+        if not re.search(qp, s):
+            continue
+        if cap == "lots" and norm_key(lowered) != lowered and not _LOTS_ACCENTED.search(lowered):
+            continue
+        if _has_book(cap, sales):
+            continue
+        if cap not in seen:
+            try:
+                seen[cap] = bool(lacks(sales))
+            except Exception:  # a helper that cannot be built says nothing either way
+                seen[cap] = False
+        if seen[cap]:
+            out.append(f"no_data:{cap}")
+    return out
