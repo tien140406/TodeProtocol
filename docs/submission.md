@@ -3,15 +3,15 @@
 Nguồn: portal https://challenge.zalo.ai/portal/datamate (tab Rule, Submission Guidance) và hướng dẫn Docker của ban tổ
 chức (`zac2026_DataMate_docker_guideline_final.pdf`).
 
-## Trạng thái (17/11/2026)
+## Trạng thái (20/11/2026)
 
 | Mục | Giá trị |
 |---|---|
-| Lượt nộp solution | v5 đã nộp (lượt 1/2); v4 là lượt thứ hai dự kiến, cần xác nhận trên portal. Chưa rõ ban tổ chức chấm bài cuối hay bài tốt nhất |
+| Lượt nộp solution | 2/2: v5 rồi **v4 (lần cuối, được chấm)**. Luật portal: tối đa 2 lần, ban tổ chức chấm lần cuối |
 | v4 | MD5 `a6efc37bac5e0eb560f73534d5ecdd0d`, 25.265.381.199 byte, qua Test Solution 15/11, public 0.735 |
 | v5 | MD5 `f0b7357398dd5aabbd664a2336d50d88`, 25.265.636.831 byte, chưa chạy được Test Solution, public ước lượng 0.739 |
 | Link Drive | cả hai file đều tải công khai được, kích thước đã kiểm khớp từng byte |
-| Tiếp theo | 20/11 nhận private test. Chạy **đúng image đã nộp** trên private, nộp `submission.jsonl` trước 23/11 23:59 |
+| Tiếp theo | private test (14 cửa hàng, 500 câu) đã có ở `data/private_test`. Chạy **code v4** (`5234ad5` + bank 2745) và nộp `submission.jsonl` của v4 trước 23/11 23:59 |
 
 Cách chạy private: dùng lệnh chấm trong [reproduce.md](reproduce.md). Trên pod thì dùng `scripts/pod_image.sh` với
 `SPLIT=<private dir>` và giữ mặc định 2 lượt. |PA nộp − PA ban tổ chức chạy lại| phải ≤ 0,03.
@@ -31,5 +31,5 @@ Cách chạy private: dùng lệnh chấm trong [reproduce.md](reproduce.md). Tr
 ## Mốc thời gian
 
 - Đến 16/11: nộp public `submission.jsonl` tối đa 5 lần/ngày. Test Solution Docker 1 lần/ngày.
-- 16/11 23:59: nộp image qua form Solution Submission (link Google Drive công khai + MD5), tối đa 2 lần.
+- 16/11 23:59: nộp image qua form Solution Submission (link Google Drive công khai + MD5), tối đa 2 lần, ban tổ chức chấm lần cuối.
 - 20/11 9:00: phát private test. 23/11 23:59: nộp `submission.jsonl` chạy bằng image đã nộp.

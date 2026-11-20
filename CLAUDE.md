@@ -2,8 +2,8 @@
 
 ## Trạng thái
 
-- Image đã chốt (hạn nộp 16/11 đã qua). v5 đã nộp, v4 là lượt thứ hai dự kiến. Chi tiết, MD5 và link:
-  `docs/submission.md`.
+- Image đã chốt (hạn nộp 16/11 đã qua). Nộp v5 rồi v4; ban tổ chức chấm lần cuối, tức **v4** (code `5234ad5`, bank 2745).
+  Chi tiết, MD5 và link: `docs/submission.md`.
 - Việc còn lại: 20/11 nhận private test. Chạy **đúng image đã nộp**, không sửa code, rồi nộp `submission.jsonl` trước
   23/11 23:59. |ΔPA| so với ban tổ chức chạy lại phải ≤ 0,03.
 - Không sửa code ảnh hưởng tới kết quả private. Mọi thay đổi sau 16/11 chỉ là tài liệu hoặc phục vụ lần sau.

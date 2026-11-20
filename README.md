@@ -11,7 +11,7 @@ cho phần còn lại, nhiều ứng viên bỏ phiếu theo kết quả thực 
 | v4 (image, đã qua Test Solution 15/11) | thư viện + rewrite + code path, 2 lượt gộp phiếu | **0.735** |
 | v5 (image, nộp 16/11, chưa chạy được Test Solution) | v4 + few-shot synthetic + sửa luật unanswerable | **0.739** (ước lượng gộp 2 lượt), 0.733 một lượt |
 
-v5 đã nộp qua form Solution Submission. v4 là lượt thứ hai dự kiến (trạng thái nộp: [docs/submission.md](docs/submission.md)).
+Đã nộp v5 rồi v4 qua form Solution Submission; ban tổ chức chấm lần cuối, tức **v4** ([docs/submission.md](docs/submission.md)).
 Lịch sử điểm đầy đủ: [docs/experiments.md](docs/experiments.md).
 
 Điểm PA: đúng +1, sai −1, bỏ qua 0. Trên public, các câu đã trả lời đúng khoảng 93%, bỏ qua khoảng 14%.
